@@ -17,4 +17,4 @@
 ## 4. Verify
 
 - [x] 4.1 Map each Spec line, 1 to 11, to the test that exercises it, and write any that is missing.
-- [ ] 4.2 `lunamill specs finish 205`, `npm run format`, and `lunamill gate`.
+- [x] 4.2 `lunamill specs finish 205`, `npm run format`, and `lunamill gate`.

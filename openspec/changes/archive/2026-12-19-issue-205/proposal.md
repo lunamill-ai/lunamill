@@ -113,6 +113,8 @@ Item 1 was measured on every session sent from the owner's machine over about 30
 
 A result that would prove item 1's change wrong: after it ships, a session that refines and then builds still draws its build under Refine, or a stage starts before the owner's request because of a skill left open.
 
+## What Changes
+
 ### Decisions
 
 - **Which rule files a build under Build** (owner, 2026-12-18): a run that starts a stage belongs to that stage. The stage starts just before the skill that started it. "Most of its spend" was the other rule, and was not chosen.
