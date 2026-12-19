@@ -270,6 +270,31 @@ describe("lunamill session-end", () => {
     expect(readClock("s1")).toEqual(expect.objectContaining({ pr: 34 }));
   });
 
+  it.each([
+    [
+      "its pull request's repository",
+      { pr: 34, prRepo: "acme/api" },
+      "acme/api",
+    ],
+    [
+      "the session's, for a pull request with no repository",
+      { pr: 34 },
+      "acme/app",
+    ],
+    ["the session's, with no pull request", { prRepo: "acme/api" }, "acme/app"],
+  ])("sends the window under %s", async (_, held, repo) => {
+    transcript("s1", "2026-11-29T12:30:00.000Z");
+    record("s1");
+    clock("s1", { issue: "12", start: "2026-11-29T12:10:00.000Z", ...held });
+    const { f, sent } = app();
+
+    await main(deps({ fetch: f }));
+
+    expect(ofSession(sent, "s1", "session.work")).toEqual([
+      expect.objectContaining({ repo }),
+    ]);
+  });
+
   it("sends a transcript's newest request though no entry follows it", async () => {
     transcript("s1", "2026-11-29T12:30:00.000Z");
     writeFileSync(transcriptOf("s1"), JSON.stringify(reply("req_last")));
@@ -439,6 +464,26 @@ describe("the sweep before session-end's send", () => {
     expect(sent.filter((e) => e.session === "busy")).toEqual([]);
   });
 
+  it("sends a quiet session's window under the repository of the pull request its clock held", async () => {
+    transcript("s1", "2026-11-29T12:30:00.000Z");
+    record("s1");
+    transcript("quiet", "2026-11-29T12:20:00.000Z", 2 * HOUR);
+    record("quiet");
+    clock("quiet", {
+      issue: "7",
+      pr: 58,
+      prRepo: "acme/api",
+      start: "2026-11-29T12:00:00.000Z",
+    });
+    const { f, sent } = app();
+
+    await main(deps({ fetch: f }));
+
+    expect(ofSession(sent, "quiet", "session.work")).toEqual([
+      expect.objectContaining({ pr: 58, repo: "acme/api" }),
+    ]);
+  });
+
   it("leaves a session alone once the app has taken all of it, until its transcript is written again", async () => {
     transcript("s1", "2026-11-29T12:30:00.000Z");
     record("s1");
@@ -566,6 +611,34 @@ describe("a command's send, on the machine's own sessions", () => {
     expect(ofSession(sent, "quiet", "session.work")).toEqual([
       expect.objectContaining({ ticket: "7", at: "2026-11-29T12:20:00.000Z" }),
     ]);
+  });
+
+  it("finds the skill that started a stage in the session's transcript, with telemetry off too", () => {
+    vi.stubEnv("LUNAMILL_TELEMETRY", "off");
+    mkdirSync(join(dir, "claude", "projects", "p"), { recursive: true });
+    writeFileSync(
+      transcriptOf("s1"),
+      skillCall("toolu_d", "2026-11-29T12:20:00.000Z")
+        .map((l) => JSON.stringify(l))
+        .join("\n"),
+    );
+
+    expect(machineSessions(env).opener("s1", "2026-11-29T12:00:00.000Z")).toBe(
+      "2026-11-29T12:20:00.000Z",
+    );
+  });
+
+  it.each([
+    ["is missing", () => {}],
+    [
+      "cannot be read",
+      () => mkdirSync(transcriptOf("s1"), { recursive: true }),
+    ],
+  ])("finds none when the session's transcript %s", (_, make) => {
+    make();
+    expect(
+      machineSessions(env).opener("s1", "2026-11-29T12:00:00.000Z"),
+    ).toBeNull();
   });
 
   it("makes the record of a session it has none of, with the command's time as first seen, and keeps it", () => {

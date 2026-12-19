@@ -21,6 +21,8 @@ export type Clock = {
   pr?: number | null;
   stage?: string | null;
   costFrom?: string;
+  /** The repository `pr` is in, while the clock holds one. */
+  prRepo?: string | null;
 };
 
 /** Where the next cost note measures from. */
@@ -88,6 +90,7 @@ export function parseClock(text: string): Clock | null {
       pr?: unknown;
       stage?: unknown;
       costFrom?: unknown;
+      prRepo?: unknown;
     };
     if (Number.isNaN(Date.parse(clock.start))) return null;
     const rest = {
@@ -97,6 +100,7 @@ export function parseClock(text: string): Clock | null {
       !Number.isNaN(Date.parse(clock.costFrom))
         ? { costFrom: clock.costFrom }
         : {}),
+      ...(typeof clock.prRepo === "string" ? { prRepo: clock.prRepo } : {}),
     };
     // A clock written before tickets had keys holds the issue's number.
     if (typeof clock.issue === "number" && Number.isInteger(clock.issue))

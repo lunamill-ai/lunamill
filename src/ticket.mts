@@ -321,8 +321,13 @@ export function takeCost(on: string, d: CostDeps, total?: number): TakenCost {
           ticket: named.issue,
           pr: named.pr,
           stage: named.stage,
+          repo,
         });
-        d.clock.write(session, { ...named, start: until });
+        d.clock.write(session, {
+          ...named,
+          start: until,
+          prRepo: named.pr === null ? null : repo,
+        });
       });
       if (closed.length > 0) await d.sessions.send(session, repo, closed);
     },
@@ -396,8 +401,10 @@ function measure(
 }
 
 /** Starts the session's clock on `issue` for `stage`. A running clock's
- * window closes now and is sent; with none, the clock starts when Lunamill
- * first saw the session, so the work before this counts toward it. */
+ * window closes and is sent, just before the skill that started this
+ * stage when `opener` finds one, and now otherwise; with no clock, the
+ * clock starts when Lunamill first saw the session, so the work before
+ * this counts toward it. */
 async function startClock(issue: Key, d: Ctx, stage: Stage) {
   const session = d.env.CLAUDE_CODE_SESSION_ID ?? "";
   if (!session) return;
@@ -405,13 +412,21 @@ async function startClock(issue: Key, d: Ctx, stage: Stage) {
   const closed: Window[] = [];
   await d.sessions.locked(session, () => {
     const clock = d.clock.read(session);
-    if (clock && Date.parse(clock.start) < Date.parse(now))
-      closed.push(windowOf(clock, now));
+    const from = clock && d.sessions.opener(session, clock.start);
+    // The dashboard files a run under the window whose end is at or after
+    // its start, so the edge has to fall before the skill's start.
+    const edge = from ? new Date(Date.parse(from) - 1).toISOString() : now;
+    if (clock && Date.parse(clock.start) < Date.parse(edge))
+      closed.push({
+        ...windowOf(clock, edge),
+        repo: clock.pr != null ? clock.prRepo : d.repository,
+      });
     d.clock.write(session, {
       issue,
       pr: null,
       stage,
-      start: clock ? now : d.sessions.firstSeen(session, d.repository),
+      start: clock ? edge : d.sessions.firstSeen(session, d.repository),
+      prRepo: null,
     });
   });
   if (closed.length > 0) await d.sessions.send(session, d.repository, closed);

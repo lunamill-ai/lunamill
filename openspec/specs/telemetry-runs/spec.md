@@ -123,15 +123,6 @@ Lunamill SHALL behave as this line says: When a skill's `source` is `lunamill`, 
 - **WHEN** a skill's `source` is `lunamill`, or its instructions hold the text `lunamill skill end`
 - **THEN** It is marked: it stays open until an end mark names it, another run of the same skill starts, or line 49 ends it.
 
-### Requirement: What an end mark is
-
-Lunamill SHALL behave as this line says: An end mark is a `Bash` tool call whose command runs `lunamill skill end NAME` as a command of its own, at the start of the line or after `&&`, `||`, `;`, or `|`. When the call's result is in the transcript, it holds the line `ended NAME`. A call still running, such as the command an end mark shares a line with, counts from its command alone. A command that only mentions it, such as `grep "lunamill skill end x" FILE`, is not one.
-
-#### Scenario: What an end mark is
-
-- **WHEN** a `Bash` tool call is read for an end mark
-- **THEN** An end mark is a `Bash` tool call whose command runs `lunamill skill end NAME` as a command of its own, at the start of the line or after `&&`, `||`, `;`, or `|`. When the call's result is in the transcript, it holds the line `ended NAME`. A call still running, such as the command an end mark shares a line with, counts from its command alone. A command that only mentions it, such as `grep "lunamill skill end x" FILE`, is not one.
-
 ### Requirement: An end mark ends a run
 
 Lunamill SHALL behave as this line says: When an end mark names an open skill, the innermost open run of that name ends at the mark's call, with `ended` `skill-end`, and every run still open inside it ends there too, with `ended` `rule`. An end mark naming no skill that is open, and none line 45 covers, changes nothing.
@@ -230,3 +221,30 @@ Lunamill SHALL behave as this line says: Every `session.request`, `run.started`,
 
 - **WHEN** a machine or a cloud run's Publish records a `session.request`, `run.started`, or `run.ended`
 - **THEN** Every `session.request`, `run.started`, and `run.ended` a machine or a cloud run's Publish records goes through `emit`, and the file line 60 keeps holds the events as `emit` passed them. So the setting #153 builds, `telemetry.detail: stages`, leaves out every run and every request's agent in `emit` alone, whichever ticket is built first, and nothing here reads the setting.
+
+### Requirement: An end mark is read from its result
+
+Lunamill SHALL behave as this line says: An end mark is a `Bash` tool call whose command holds the words `skill end` and whose result holds the line `ended NAME`, however the command is written: `node bin/lunamill.js skill end NAME`, a redirect after NAME, and a line after a here-document each count. NAME is read from that line, not from the command, and a result with several such lines is a mark for each.
+
+#### Scenario: An end mark is read from its result
+
+- **WHEN** a `Bash` tool call whose command holds the words `skill end` has a result that holds the line `ended NAME`
+- **THEN** it is an end mark for NAME, however the command is written: `node bin/lunamill.js skill end NAME`, a redirect after NAME, and a line after a here-document each count. NAME is read from that line, not from the command, and a result with several such lines is a mark for each.
+
+### Requirement: An end mark with no result
+
+Lunamill SHALL behave as this line says: When the call's result is not in the transcript yet, or the call's input has `run_in_background` true, the call counts from its command alone, as before, and a redirect after NAME, such as `2>&1` or `>/dev/null`, does not stop it counting. NAME is then the word after `skill end`.
+
+#### Scenario: An end mark with no result
+
+- **WHEN** the call's result is not in the transcript yet, or the call's input has `run_in_background` true
+- **THEN** the call counts from its command alone, and a redirect after NAME, such as `2>&1` or `>/dev/null`, does not stop it counting. NAME is then the word after `skill end`.
+
+### Requirement: A call that only prints the line
+
+Lunamill SHALL behave as this line says: A call whose command does not hold the words `skill end` is not an end mark, whatever its result holds.
+
+#### Scenario: A call that only prints the line
+
+- **WHEN** a `Bash` call's command does not hold the words `skill end`
+- **THEN** it is not an end mark, whatever its result holds.

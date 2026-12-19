@@ -1133,6 +1133,7 @@ describe("the cost clock", () => {
       pr: null,
       stage: "build",
       start: NOW.toISOString(),
+      prRepo: null,
     });
     expect(last(memory, 7)).not.toContain("cost");
   });
@@ -1156,6 +1157,7 @@ describe("the cost clock", () => {
       pr: null,
       stage: "refine",
       start: NOW.toISOString(),
+      prRepo: null,
     });
     expect(measured).toEqual([]);
     expect(last(memory, 9)).not.toContain("cost");
@@ -1176,6 +1178,7 @@ describe("the cost clock", () => {
       pr: null,
       stage: "refine",
       start: NOW.toISOString(),
+      prRepo: null,
     });
   });
 
@@ -1237,6 +1240,7 @@ describe("the cost clock", () => {
       pr: null,
       stage: null,
       start: NOW.toISOString(),
+      prRepo: null,
     });
   });
 
@@ -1265,6 +1269,7 @@ describe("the cost clock", () => {
       pr: null,
       stage: "build",
       start: NOW.toISOString(),
+      prRepo: null,
     });
   });
 
@@ -1324,6 +1329,7 @@ describe("what a session worked on", () => {
       pr: null,
       stage: "build",
       start: FIRST,
+      prRepo: null,
     });
     expect(machine.sent).toEqual([]);
   });
@@ -1359,6 +1365,68 @@ describe("what a session worked on", () => {
       pr: null,
       stage: "build",
       start: NOW.toISOString(),
+      prRepo: null,
+    });
+  });
+
+  it.each<[string, string[], string]>([
+    ["a claim", ["claim", "7"], "build"],
+    ["refining", ["refining", "7"], "refine"],
+  ])(
+    "closes the window just before the skill that started the stage, and starts the clock there, on %s",
+    async (_, argv, stage) => {
+      const { d, clocks, machine } = deps([{ number: 7, body: PLAIN_BODY }]);
+      clocks.set(SESSION, { issue: "12", stage: "refine", start: EARLIER });
+      const asked: [string, string][] = [];
+      d.sessions.opener = (session, since) => {
+        asked.push([session, since]);
+        return "2026-11-09T12:59:40.000Z";
+      };
+
+      expect(await main(argv, d)).toBe(0);
+      expect(asked).toEqual([[SESSION, EARLIER]]);
+      expect(machine.sent[0]!.windows).toEqual([
+        {
+          start: EARLIER,
+          end: "2026-11-09T12:59:39.999Z",
+          ticket: "12",
+          pr: null,
+          stage: "refine",
+          repo: "acme/widgets",
+        },
+      ]);
+      expect(clocks.get(SESSION)).toEqual({
+        issue: "7",
+        pr: null,
+        stage,
+        start: "2026-11-09T12:59:39.999Z",
+        prRepo: null,
+      });
+    },
+  );
+
+  it("sends the window a claim closes under the session's repository when the clock's pull request has none", async () => {
+    const { d, clocks, machine } = deps();
+    clocks.set(SESSION, { issue: "12", pr: 34, start: EARLIER });
+
+    await main(["claim", "7"], d);
+    expect(machine.sent[0]!.windows[0]!.repo).toBeUndefined();
+  });
+
+  it("sends the window a claim closes under the repository of the pull request the clock held", async () => {
+    const { d, clocks, machine } = deps();
+    clocks.set(SESSION, {
+      issue: "12",
+      pr: 58,
+      prRepo: "acme/api",
+      stage: "build",
+      start: EARLIER,
+    });
+
+    await main(["claim", "7"], d);
+    expect(machine.sent[0]!.windows[0]).toMatchObject({
+      pr: 58,
+      repo: "acme/api",
     });
   });
 
@@ -1385,6 +1453,7 @@ describe("what a session worked on", () => {
           ticket: "9",
           pr: null,
           stage,
+          repo: "acme/widgets",
         },
       ]);
     },
@@ -1479,6 +1548,7 @@ describe("what a session worked on", () => {
       pr: null,
       stage: "refine",
       start: NOW.toISOString(),
+      prRepo: null,
     });
   });
 
