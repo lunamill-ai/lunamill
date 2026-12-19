@@ -131,8 +131,16 @@ class Transcript {
   }
 
   /** A shell command, with its output unless `running`; the call's time. */
-  bash(id: string, command: string, output?: string): string {
-    const at = this.call("Bash", id, { command });
+  bash(
+    id: string,
+    command: string,
+    output?: string,
+    o: { background?: boolean } = {},
+  ): string {
+    const at = this.call("Bash", id, {
+      command,
+      ...(o.background ? { run_in_background: true } : {}),
+    });
     if (output !== undefined) this.result(id, output);
     return at;
   }
@@ -431,15 +439,105 @@ describe("where a skill ends", () => {
   });
 
   it.each([
-    'grep "lunamill skill end lunamill-build" SKILL.md',
-    "echo 'x; lunamill skill end lunamill-build'",
-    "cat skills/lunamill skill end lunamill-build",
-  ])("does not count a command that only mentions it: %s", (command) => {
+    [
+      'grep "lunamill skill end lunamill-build" SKILL.md',
+      "Run lunamill skill end lunamill-build at the end.",
+    ],
+    [
+      "echo 'x; lunamill skill end lunamill-build'",
+      "x; lunamill skill end lunamill-build",
+    ],
+    [
+      "cat skills/lunamill skill end lunamill-build",
+      "cat: skills/lunamill: No such file or directory",
+    ],
+  ])(
+    "does not count a command that only mentions it: %s",
+    (command, output) => {
+      for (const result of [output, undefined]) {
+        const t = new Transcript();
+        t.skill("toolu_b", "lunamill-build", { marked: true });
+        t.bash("toolu_m", command, result);
+        expect(runsIn([main(t)], where())[0]!.ends).toEqual([]);
+      }
+    },
+  );
+
+  it.each([
+    ["typed through node", "node bin/lunamill.js skill end lunamill-build"],
+    [
+      "with a redirect after the name",
+      "lunamill skill end lunamill-build 2>&1",
+    ],
+    [
+      "after a here-document",
+      "cat > notes.md <<'EOF'\nit's done\nEOF\nlunamill skill end lunamill-build",
+    ],
+    ["with its name in a variable", 'lunamill skill end "$SKILL"'],
+  ])("counts an end mark %s, by the line its result holds", (_, command) => {
     const t = new Transcript();
     t.skill("toolu_b", "lunamill-build", { marked: true });
-    t.bash("toolu_m", command, "ended lunamill-build");
-    expect(runsIn([main(t)], where())[0]!.ends).toEqual([]);
+    const mark = t.bash("toolu_m", command, "ended lunamill-build");
+    expect(endOf(runsIn([main(t)], where())[0])).toEqual({
+      at: mark,
+      ended: "skill-end",
+    });
   });
+
+  it("counts a mark for each line a result holds", () => {
+    const t = new Transcript();
+    t.skill("toolu_b", "lunamill-build", { marked: true });
+    t.skill("toolu_t", "lunamill-trace", { marked: true });
+    const mark = t.bash(
+      "toolu_m",
+      "node bin/lunamill.js skill end lunamill-trace && node bin/lunamill.js skill end lunamill-build",
+      "ended lunamill-trace\nended lunamill-build",
+    );
+    const runs = byRun(runsIn([main(t)], where()));
+    for (const id of ["toolu_b", "toolu_t"])
+      expect(endOf(runs.get(id))).toEqual({ at: mark, ended: "skill-end" });
+  });
+
+  it.each(["2>&1", ">/dev/null", "> /dev/null"])(
+    "counts an end mark with no result yet, and a redirect %s after the name, from its command",
+    (redirect) => {
+      const t = new Transcript();
+      t.skill("toolu_b", "lunamill-build", { marked: true });
+      const mark = t.bash(
+        "toolu_m",
+        `lunamill skill end lunamill-build ${redirect}`,
+      );
+      expect(endOf(runsIn([main(t)], where())[0])).toEqual({
+        at: mark,
+        ended: "skill-end",
+      });
+    },
+  );
+
+  it("counts a background end mark from its command, not the notice in its result", () => {
+    const t = new Transcript();
+    t.skill("toolu_b", "lunamill-build", { marked: true });
+    const mark = t.bash(
+      "toolu_m",
+      "lunamill skill end lunamill-build && lunamill pr watch 7",
+      "Command running in background with ID: b1",
+      { background: true },
+    );
+    expect(endOf(runsIn([main(t)], where())[0])).toEqual({
+      at: mark,
+      ended: "skill-end",
+    });
+  });
+
+  it.each(['grep -c "ended lunamill-build" log.txt', "cat log.txt"])(
+    "does not count a command without the words skill end, whatever it prints: %s",
+    (command) => {
+      const t = new Transcript();
+      t.skill("toolu_b", "lunamill-build", { marked: true });
+      t.bash("toolu_m", command, "ended lunamill-build");
+      expect(runsIn([main(t)], where())[0]!.ends).toEqual([]);
+    },
+  );
 
   it.each(["&&", "||", ";", "|", "\n"])(
     "counts an end mark after %j",

@@ -69,7 +69,7 @@ type Block = {
   type?: string;
   id?: string;
   name?: string;
-  input?: { skill?: unknown; command?: unknown };
+  input?: { skill?: unknown; command?: unknown; run_in_background?: unknown };
   tool_use_id?: string;
   is_error?: boolean;
   content?: unknown;
@@ -174,12 +174,31 @@ export function commandsIn(line: string): string[][] {
 
 const isLunamill = (words: string[]) => words[0] === "lunamill";
 
-/** The skill names `lunamill skill end NAME` commands in the line end. */
-function endMarksIn(commands: string[][]): string[] {
+const REDIRECT = /^(\d*|&)[<>]/;
+
+/** The skill names a `Bash` call ends. With its output to read, they are
+ * the `ended NAME` lines `skill end` printed, since a command line can be
+ * written in more ways than it can be read. Without it, they come from
+ * each `lunamill skill end NAME` command. */
+function endMarksOf(
+  command: string,
+  output: string | null,
+  commands: string[][],
+): string[] {
+  if (!/(^|\s)skill\s+end(\s|$)/.test(command)) return [];
+  if (output !== null)
+    return output
+      .split("\n")
+      .map((l) => /^ended (\S+)$/.exec(l.trim())?.[1])
+      .filter((n) => n !== undefined);
   return commands
     .filter(
       (w) =>
-        isLunamill(w) && w[1] === "skill" && w[2] === "end" && w.length === 4,
+        isLunamill(w) &&
+        w[1] === "skill" &&
+        w[2] === "end" &&
+        w.length >= 4 &&
+        (w.length === 4 || REDIRECT.test(w[4]!)),
     )
     .map((w) => w[3]!.replace(/^\0/, ""));
 }
@@ -352,12 +371,11 @@ export function runsIn(files: TranscriptFile[], where: Where): Run[] {
               }
             }
             const result = results.get(b.id);
-            for (const name of endMarksIn(commands)) {
-              if (
-                result &&
-                !resultText(result).split("\n").includes(`ended ${name}`)
-              )
-                continue;
+            const output =
+              result && b.input.run_in_background !== true
+                ? resultText(result)
+                : null;
+            for (const name of endMarksOf(b.input.command, output, commands)) {
               const o = open.filter((x) => x.invoked === name).at(-1);
               if (o) endWithin(o, at, "skill-end");
               else {
