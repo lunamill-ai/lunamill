@@ -628,11 +628,17 @@ describe("a command's send, on the machine's own sessions", () => {
     );
   });
 
-  it("finds none when the session's transcript is missing or cannot be read", () => {
-    const sessions = machineSessions(env);
-    expect(sessions.opener("s1", "2026-11-29T12:00:00.000Z")).toBeNull();
-    mkdirSync(transcriptOf("s1"), { recursive: true });
-    expect(sessions.opener("s1", "2026-11-29T12:00:00.000Z")).toBeNull();
+  it.each([
+    ["is missing", () => {}],
+    [
+      "cannot be read",
+      () => mkdirSync(transcriptOf("s1"), { recursive: true }),
+    ],
+  ])("finds none when the session's transcript %s", (_, make) => {
+    make();
+    expect(
+      machineSessions(env).opener("s1", "2026-11-29T12:00:00.000Z"),
+    ).toBeNull();
   });
 
   it("makes the record of a session it has none of, with the command's time as first seen, and keeps it", () => {

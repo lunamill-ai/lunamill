@@ -529,6 +529,13 @@ describe("where a skill ends", () => {
     },
   );
 
+  it("does not count an end mark typed through node from its command alone, with no result yet", () => {
+    const t = new Transcript();
+    t.skill("toolu_b", "lunamill-build", { marked: true });
+    t.bash("toolu_m", "node bin/lunamill.js skill end lunamill-build");
+    expect(runsIn([main(t)], where())[0]!.ends).toEqual([]);
+  });
+
   it("counts a background end mark from its command, not the notice in its result", () => {
     const t = new Transcript();
     t.skill("toolu_b", "lunamill-build", { marked: true });

@@ -1360,8 +1360,6 @@ describe("what a session worked on", () => {
         ],
       },
     ]);
-    // A pull request with no repository is sent under the session's.
-    expect(machine.sent[0]!.windows[0]!.repo).toBeUndefined();
     expect(clocks.get(SESSION)).toEqual({
       issue: "7",
       pr: null,
@@ -1406,6 +1404,14 @@ describe("what a session worked on", () => {
       });
     },
   );
+
+  it("sends the window a claim closes under the session's repository when the clock's pull request has none", async () => {
+    const { d, clocks, machine } = deps();
+    clocks.set(SESSION, { issue: "12", pr: 34, start: EARLIER });
+
+    await main(["claim", "7"], d);
+    expect(machine.sent[0]!.windows[0]!.repo).toBeUndefined();
+  });
 
   it("sends the window a claim closes under the repository of the pull request the clock held", async () => {
     const { d, clocks, machine } = deps();
