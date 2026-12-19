@@ -449,3 +449,34 @@ export function runsIn(files: TranscriptFile[], where: Where): Run[] {
   if (cloud && lastAt) cloud.ends = [{ at: lastAt, ended: "exact" }];
   return runs;
 }
+
+/** Whether a `user` entry is a message that came in: neither a tool's
+ * result nor marked `isMeta`. */
+const cameIn = (e: Entry) =>
+  e.type === "user" &&
+  !e.isMeta &&
+  blocksOf(e).every((b) => b.type !== "tool_result");
+
+/** The start of the skill that started a stage: the innermost skill open
+ * in the session's own transcript, when it started after `since` and no
+ * message came in after its start. Null otherwise. */
+export function opener(
+  files: TranscriptFile[],
+  where: Omit<Where, "final">,
+  since: string,
+): string | null {
+  const own = files.filter((f) => f.agent === null);
+  const open = runsIn(own, where).filter(
+    (r) => r.kind === "skill" && r.ends.length === 0,
+  );
+  const inner = open.reduce<Run | null>(
+    (a, r) => (a === null || Date.parse(r.at) >= Date.parse(a.at) ? r : a),
+    null,
+  );
+  if (!inner) return null;
+  const at = Date.parse(inner.at);
+  if (!(at > Date.parse(since))) return null;
+  for (const f of own)
+    for (const e of parse(f.text)) if (cameIn(e) && timeOf(e) > at) return null;
+  return inner.at;
+}

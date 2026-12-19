@@ -855,6 +855,7 @@ describe("the pull-request commands", () => {
         pr: 12,
         stage: "build",
         start: "2026-11-14T12:00:00.000Z",
+        prRepo: "acme/widgets",
       });
     });
 
@@ -873,6 +874,7 @@ describe("the pull-request commands", () => {
               ticket: "7",
               pr: 12,
               stage: "answer",
+              repo: "acme/widgets",
             },
           ],
         },

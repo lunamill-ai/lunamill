@@ -19,7 +19,13 @@ import {
   type Clock,
 } from "../lib/clock.mts";
 import { requestPrice, type Tokens } from "../lib/pricing.mts";
-import { runsIn, type Plugin, type Run, type Where } from "../lib/runs.mts";
+import {
+  opener,
+  runsIn,
+  type Plugin,
+  type Run,
+  type Where,
+} from "../lib/runs.mts";
 import {
   projectsDir,
   readSession,
@@ -58,6 +64,8 @@ export type Window = {
   ticket: string | null;
   pr: number | null;
   stage: Stage | null;
+  /** The repository it is sent under; the session record's when left out. */
+  repo?: string | null;
 };
 
 const HOUR = 60 * 60_000;
@@ -167,7 +175,7 @@ export function workEvent(
     id: o.ids.workId(o.session, start),
     at: new Date(w.end).toISOString(),
     type: "session.work",
-    repo: o.repo,
+    repo: w.repo ?? o.repo,
     session: o.session,
     ticket: w.pr === null ? w.ticket : null,
     pr: w.pr,
@@ -385,6 +393,7 @@ export async function endSession(
         ticket: clock.issue,
         pr: clock.pr ?? null,
         stage: (clock.stage as Stage | null | undefined) ?? null,
+        ...(clock.pr != null && clock.prRepo ? { repo: clock.prRepo } : {}),
       });
       writeClockAt(record.clock, {
         ...clock,
@@ -452,6 +461,9 @@ export type Sessions = {
     repo: string | null,
     windows: Window[],
   ) => Promise<void>;
+  /** The start of the skill that started a stage, as `opener` reads it from
+   * the session's transcripts, or null, also when they cannot be read. */
+  opener: (session: string, since: string) => string | null;
 };
 
 /** The repository's main checkout, which a worktree's git common
@@ -509,6 +521,14 @@ export function machineSessions(env: Env): Sessions {
         await sendSession(record, { env, windows, final: false });
       } catch (error) {
         notRecorded(error, env);
+      }
+    },
+    opener: (session, since) => {
+      try {
+        const files = readSession(projectsDir(env), session);
+        return files && opener(files, whereFor(mainCheckout(), env), since);
+      } catch {
+        return null;
       }
     },
   };

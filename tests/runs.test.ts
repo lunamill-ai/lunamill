@@ -1,7 +1,13 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { commandsIn, runsIn, type Run, type Where } from "../src/lib/runs.mts";
+import {
+  commandsIn,
+  opener,
+  runsIn,
+  type Run,
+  type Where,
+} from "../src/lib/runs.mts";
 import type { AgentMeta, TranscriptFile } from "../src/lib/usage.mts";
 
 const REPO = "/work/app";
@@ -147,6 +153,15 @@ class Transcript {
 
   agent(id: string): string {
     return this.call("Agent", id, { subagent_type: "Explore", prompt: "go" });
+  }
+
+  /** A message that came in: a person's, or one marked `isMeta`. */
+  message(text = "go on", o: { meta?: boolean } = {}): string {
+    return this.push({
+      type: "user",
+      ...(o.meta ? { isMeta: true } : {}),
+      message: { content: text },
+    });
   }
 
   say(text = "ok"): string {
@@ -722,6 +737,69 @@ describe("where a skill ends", () => {
     expect(runs.get("toolu_b2")!.ends).toEqual([
       { at: mark, ended: "skill-end" },
     ]);
+  });
+});
+
+describe("the skill that started a stage", () => {
+  const before = (t: Transcript) =>
+    new Date(Date.parse(t.next) - 1).toISOString();
+
+  it("is the innermost skill open, when it started after the clock and no message came in since", () => {
+    const t = new Transcript();
+    const since = before(t);
+    t.skill("toolu_r", "lunamill-refine", { marked: true });
+    const at = t.skill("toolu_b", "lunamill-build", { marked: true });
+    t.bash("toolu_v", "lunamill ticket view 7", "#7");
+    t.message("<system-reminder>x</system-reminder>", { meta: true });
+    expect(opener([main(t)], where(), since)).toBe(at);
+  });
+
+  it("is a skill a person typed, from their entry", () => {
+    const t = new Transcript();
+    const since = before(t);
+    const at = t.typed("lunamill-build", { marked: true });
+    expect(opener([main(t)], where(), since)).toBe(at);
+  });
+
+  it("is none when the skill started at or before the clock's start", () => {
+    const t = new Transcript();
+    const at = t.skill("toolu_b", "lunamill-build", { marked: true });
+    t.say();
+    expect(opener([main(t)], where(), at)).toBeNull();
+  });
+
+  it("is none when a message came in after the skill started", () => {
+    const t = new Transcript();
+    const since = before(t);
+    t.skill("toolu_b", "lunamill-build", { marked: true });
+    t.message("now refine 9");
+    expect(opener([main(t)], where(), since)).toBeNull();
+  });
+
+  it("is none when no skill is open", () => {
+    const t = new Transcript();
+    const since = before(t);
+    t.skill("toolu_b", "lunamill-build", { marked: true });
+    t.bash(
+      "toolu_m",
+      "lunamill skill end lunamill-build",
+      "ended lunamill-build",
+    );
+    expect(opener([main(t)], where(), since)).toBeNull();
+  });
+
+  it("is not a skill an agent started", () => {
+    const t = new Transcript();
+    const since = before(t);
+    const a = new Transcript(Date.parse(t.next));
+    a.skill("toolu_s", "lunamill-build", { marked: true });
+    expect(
+      opener(
+        [main(t), sub("a1", a, { agentType: "Explore", toolUseId: "toolu_a" })],
+        where(),
+        since,
+      ),
+    ).toBeNull();
   });
 });
 

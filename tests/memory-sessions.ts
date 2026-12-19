@@ -15,6 +15,7 @@ export function memorySessions(now: () => string) {
     send: async (session, repo, windows) => {
       sent.push({ session, repo, windows });
     },
+    opener: () => null,
   };
   return { seen, sent, sessions };
 }
