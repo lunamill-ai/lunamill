@@ -257,6 +257,34 @@ describe("lunamill preset add", () => {
     expect(read(root, DEPS)).toBe("deps\n");
   });
 
+  it("says nothing of the interval your own trigger drops, and keeps your own none", async () => {
+    await setUp(
+      [],
+      [
+        "builds:",
+        "  trigger: manual",
+        "cloud:",
+        "  allowed-hosts: none",
+        "commands:",
+        "  gate: [a]",
+      ],
+      [OTHER],
+    );
+    publish(OTHER, {
+      "": {
+        settings:
+          "version: 1\nbuilds:\n  trigger: github-action\n  poll-minutes: 10\ncloud:\n  allowed-hosts: [acme.example]\n",
+      },
+    });
+    const r = await preset(["add", OTHER, "--dry-run"]);
+    expect(r.err).toEqual([]);
+    expect(r.out.filter((l) => l.startsWith("  "))).toEqual([
+      "  replaced by your .lunamill/config.yaml",
+      "    builds.trigger        yours: manual   this preset's: github-action",
+      "    cloud.allowed-hosts   yours: none   this preset's: acme.example",
+    ]);
+  });
+
   it("pins the newest commit of the repository's default branch, downloaded into the cache, with the preset's settings and hashes", async () => {
     await setUp([ACME]);
     const newest = publish(REPO, {

@@ -33,7 +33,10 @@ export function markerOf(r: Resolution): Marker {
   const at = (key: string): Source | undefined =>
     r.sources.get(key) ?? r.sources.get(`${key}.type`);
   return {
-    value: (path) => markText(at(path.join("."))),
+    value: (path) =>
+      path.join(".") === "builds.trigger" && r.noTrigger
+        ? `default, since ${r.noTrigger}`
+        : markText(at(path.join("."))),
     item: (path, item) => {
       const key = path.join(".");
       return markText(r.sources.get(itemKey(key, item)) ?? at(key));
@@ -88,6 +91,12 @@ export async function explainLines(
     lines.push({ text: `${pad(path.length - 1)}${path.at(-1)}:`, mark: null });
   const comment = (depth: number, text: string) =>
     lines.push({ text: `${pad(depth)}# ${text}`, mark: null });
+  /** A setting that is off: written as `off` where a layer turned it off,
+   * and otherwise the comment that says what its default is. */
+  const putOff = (path: string[], text: string, off: unknown = "none") =>
+    marks.value(path) === "default"
+      ? comment(path.length - 1, text)
+      : put(path, off);
 
   put(["version"], s.version);
   put(["repository"], s.repository);
@@ -96,7 +105,8 @@ export async function explainLines(
   put(["tickets", "type"], s.tickets.type);
   for (const [k, v] of Object.entries(s.tickets.options))
     put(["tickets", k], v);
-  if (s.tickets.board === null) comment(1, "board: none (default)");
+  if (s.tickets.board === null)
+    putOff(["tickets", "board"], "board: none (default)");
   else {
     put(["tickets", "board"], s.tickets.board);
     block(["tickets", "columns"]);
@@ -166,10 +176,10 @@ export async function explainLines(
     ["test-one", s.commands.testOne],
     ["end-to-end", s.commands.endToEnd],
   ] as const)
-    if (list.length === 0) comment(1, `${key}: none (default)`);
+    if (list.length === 0) putOff(["commands", key], `${key}: none (default)`);
     else putCommands(key, list, true);
   const [coverage, ...more] = s.commands.coverage;
-  if (!coverage) comment(1, "coverage: none (default)");
+  if (!coverage) putOff(["commands", "coverage"], "coverage: none (default)");
   else if (more.length) putCommands("coverage", s.commands.coverage);
   else {
     block(["commands", "coverage"]);
@@ -187,7 +197,7 @@ export async function explainLines(
   if (s.commands.ignore.length) put(["commands", "ignore"], s.commands.ignore);
 
   const [site, ...otherSites] = s.sites;
-  if (!site) comment(0, "site: off");
+  if (!site) putOff(["site"], "site: off");
   else if (otherSites.length) {
     const mark = marks.value(["site"]);
     lines.push({ text: "site:", mark });
@@ -203,9 +213,11 @@ export async function explainLines(
     if (site.files) put(["site", "files"], site.files);
     put(["site", "start"], site.start);
     put(["site", "url"], site.url);
-    if (site.designGuide === null) comment(1, "design-guide: none (default)");
+    if (site.designGuide === null)
+      putOff(["site", "design-guide"], "design-guide: none (default)");
     else put(["site", "design-guide"], site.designGuide);
-    if (site.pages === null) comment(1, "pages: found by Lunamill (default)");
+    if (site.pages === null)
+      putOff(["site", "pages"], "pages: found by Lunamill (default)", []);
     else put(["site", "pages"], site.pages);
     put(["site", "widths"], site.widths);
     put(["site", "hide"], site.hide);
@@ -242,7 +254,7 @@ export async function explainLines(
       const found = used.filter((p) => p.role === role);
       if (!found.length) {
         if (list) put(path, []);
-        else comment(2, `${key}: none (default)`);
+        else putOff(path, `${key}: none (default)`);
         continue;
       }
       const roleMark = marks.value(path);

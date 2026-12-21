@@ -28,6 +28,7 @@ import {
   type Git,
   whyUnread,
 } from "../src/preset-fetch.mts";
+import { POLLER_FILE } from "../src/workflow-files.mts";
 import {
   ACME,
   CACHE,
@@ -341,6 +342,42 @@ describe("a preset at one commit", () => {
     });
   });
 
+  it.each<[string, string, unknown]>([
+    [
+      "a board",
+      "version: 1\ntickets:\n  board: 7\n  columns:\n    ready: Go\n  labels:\n    lunamill: robots\nbuilds:\n  max-per-hour: 5\n",
+      {
+        board: 7,
+        ready: "Go",
+        label: "robots",
+        "max-per-hour": 5,
+        "poll-minutes": 5,
+      },
+    ],
+    [
+      "neither a board nor a Ready column",
+      "version: 1\n",
+      { label: "lunamill", "max-per-hour": 20, "poll-minutes": 5 },
+    ],
+    ["a value that is not valid", "version: 1\nbuilds: 3\n", undefined],
+  ])(
+    "records what the poller reads for a preset in a folder, from a root preset with %s, and nothing for the root's own",
+    (_, settings, reads) => {
+      root = repo(own([]));
+      const commit = publish(REPO, {
+        "": {
+          settings,
+          others: { [POLLER_FILE]: "name: Lunamill poller\n" },
+        },
+        node: { settings: "version: 1\nbuilds:\n  poll-minutes: 30\n" },
+      });
+      const at = (name: string) =>
+        pinAt(fetching(), name, commit, load, { valid: false });
+      expect(at(NODE).pollerReads).toEqual(reads);
+      expect(at(ACME)).not.toHaveProperty("pollerReads");
+    },
+  );
+
   it("says whether the commit's repository holds an organization's poller, for a preset in any folder of it", () => {
     root = repo(own([]));
     const commit = publish(REPO, {
@@ -592,6 +629,26 @@ describe("what is wrong with a lock's pins beside the base lock's", () => {
       ]);
     },
   );
+
+  it("names a new pin whose record of what the poller reads is not what its commit holds", () => {
+    root = repo(own([]));
+    const commit = publish(REPO, {
+      "": {
+        settings: "version: 1\ntickets:\n  board: 7\n",
+        others: { [POLLER_FILE]: "name: Lunamill poller\n" },
+      },
+      node: { settings: "version: 1\n" },
+    });
+    const pinned = pinAt(fetching(), NODE, commit, load);
+    expect(pinFaults(fetching(), [pinned], [], load)).toEqual([]);
+    const changed = {
+      ...pinned,
+      pollerReads: { ...pinned.pollerReads!, board: 9 },
+    };
+    expect(pinFaults(fetching(), [changed], [], load)).toEqual([
+      `.lunamill/config.lock: ${NODE} at ${commit.slice(0, 7)} does not match what that commit holds. Run: lunamill update`,
+    ]);
+  });
 
   it("names a pin whose commit holds no such preset", () => {
     const [pinned] = setUp();

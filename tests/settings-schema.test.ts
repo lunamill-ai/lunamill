@@ -197,6 +197,42 @@ describe("the schema and parseSettings agree on whole files", () => {
       ]).toEqual([true, true]);
   });
 
+  it.each([["none"], [[]]])(
+    "both accept %j where it turns a setting off",
+    (off) => {
+      const list = {
+        specs: { type: "openspec", check: "none" },
+        commands: Object.fromEntries(
+          SETTINGS_KEYS.commands!.filter((k) => k !== "ignore").map((k) => [
+            k,
+            off,
+          ]),
+        ),
+        cloud: { "allowed-hosts": off },
+        plugins: {
+          refine: { refiner: "none", mockups: "none" },
+          build: { builders: off, reviewers: off },
+          test: { prover: "none", reviewers: off },
+          conflicts: { resolvers: off },
+        },
+      };
+      for (const written of [
+        off,
+        {
+          ...site,
+          "design-guide": "none",
+          pages: off,
+          widths: off,
+          hide: off,
+          checks: off,
+        },
+      ]) {
+        const raw = { ...base, ...list, site: written };
+        expect([byCode(raw), bySchema(raw)]).toEqual([true, true]);
+      }
+    },
+  );
+
   const wrong: Record<string, unknown> = {
     "a version 2 file": { ...base, version: 2 },
     "a command at the top level, where version 1 had it": {

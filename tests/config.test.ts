@@ -100,6 +100,7 @@ describe("parseSettings", () => {
       },
       plugins: [],
       testReviewersWritten: false,
+      mockupsOff: false,
       prReview: { enabled: false, rounds: 2 },
       merge: {
         automatic: { allow: [], deny: [], commands: [] },
@@ -3369,5 +3370,85 @@ describe("config get for commands by path", () => {
       "site.start",
     );
     expect(r.out).toEqual(["packages/api: a", "packages/web: b"]);
+  });
+});
+
+describe("none, with no preset to turn off", () => {
+  const SITE = { start: "npm start", url: "http://localhost:$PORT" };
+
+  it.each([
+    "before-cloud-session",
+    "before-commit",
+    "gate",
+    "test-one",
+    "end-to-end",
+    "coverage",
+    "relock",
+  ])("runs nothing for commands.%s", async (key) => {
+    const { commands } = parse({ ...MINIMAL, commands: { [key]: "none" } });
+    const camel = key.replace(/-(.)/g, (_, c: string) => c.toUpperCase());
+    expect(commands[camel as keyof typeof commands]).toEqual([]);
+  });
+
+  it.each([
+    [{ gate: ["none"] }, "commands.gate[0]"],
+    [{ "test-one": [{ run: "none", in: "a" }] }, "commands.test-one[0].run"],
+    [{ coverage: { run: "none", report: "a" } }, "commands.coverage.run"],
+  ])("refuses it as a command: %j", (commands, key) => {
+    expect(() => parse({ ...MINIMAL, commands })).toThrow(
+      `.lunamill/config.yaml: ${key}: none turns a setting off, in place of all its commands. Write ./none for a command of that name`,
+    );
+    expect(
+      parse({ ...MINIMAL, commands: { gate: ["./none"] } }).commands.gate,
+    ).toHaveLength(1);
+  });
+
+  it("runs the spec tool's own check for specs.check, and needs no spec tool", () => {
+    expect(
+      parse({ ...MINIMAL, specs: { type: "openspec", check: "none" } })
+        .specCheck,
+    ).toContain("openspec validate");
+    expect(
+      parse({ ...MINIMAL, specs: { check: "none" } }).specCheck,
+    ).toBeNull();
+  });
+
+  it("leaves no site, and a site's parts at their defaults", () => {
+    expect(parse({ ...MINIMAL, site: "none" }).sites).toEqual([]);
+    const part = {
+      "design-guide": "none",
+      pages: "none",
+      widths: "none",
+      hide: "none",
+      checks: "none",
+    };
+    expect(parse({ ...MINIMAL, site: { ...SITE, ...part } }).sites).toEqual(
+      parse({ ...MINIMAL, site: SITE }).sites,
+    );
+  });
+
+  it("allows no host, and names no plugin in any role", () => {
+    const s = parse({
+      ...MINIMAL,
+      site: SITE,
+      cloud: { "allowed-hosts": "none" },
+      plugins: {
+        refine: { refiner: "none", mockups: "none" },
+        build: { builders: "none", reviewers: "none" },
+        test: { prover: "none", reviewers: "none" },
+        conflicts: { resolvers: "none" },
+      },
+    });
+    expect(s.cloud.allowedHosts).toEqual([]);
+    expect(pluginsOf(s, () => true).map((p) => p.name)).toEqual([
+      "lunamill-refine",
+      "lunamill-mutate",
+    ]);
+  });
+
+  it("is refused for merge.automatic.deny, which no line turns off", () => {
+    expect(() =>
+      parse({ ...MINIMAL, merge: { automatic: { deny: "none" } } }),
+    ).toThrow("merge.automatic.deny: must be a list");
   });
 });

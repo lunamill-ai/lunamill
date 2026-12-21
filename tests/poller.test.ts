@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { asIssue } from "./ticket-fixture.ts";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   FIRE_LIMIT,
@@ -41,6 +41,16 @@ import { CODE_HOST } from "./settings-fixture";
 import { builtOf, TOOLS } from "../src/tools.mts";
 import { memoryTickets } from "./memory-tickets";
 import { FAKE_EMAIL, FAKE_TOKEN, withFakeTickets } from "./fake-tools";
+import { filesDeps, resolveFiles } from "../src/config.mts";
+import { main as syncMain, PACKAGE } from "../src/sync.mts";
+import {
+  ACME,
+  fetching,
+  install,
+  own as ownFile,
+  read as readAt,
+  repo as repoAt,
+} from "./preset-fixture.ts";
 
 const NOW = Date.parse("2026-11-09T10:00:00Z");
 const ENV = {
@@ -55,6 +65,47 @@ const LOCK_URL =
   "https://api.github.com/repos/acme/widgets/contents/.lunamill/config.lock";
 const OLD_LOCK_URL =
   "https://api.github.com/repos/acme/widgets/contents/.claude/lunamill.lock";
+
+/** `.lunamill/config.yaml` with `body`, over a preset with board 1, its
+ * columns, and builds a schedule starts every 10 minutes, and the lock
+ * `lunamill sync` writes for it. */
+async function synced(body: string[]): Promise<{ own: string; lock: string }> {
+  const own = ownFile([ACME], body);
+  const root = repoAt(own);
+  try {
+    install(root, ACME, {
+      "": {
+        settings: [
+          "version: 1",
+          "tickets:",
+          "  board: 1",
+          "  columns:",
+          ...Object.entries(LUNAMILL_COLUMNS).map(([k, v]) => `    ${k}: ${v}`),
+          "builds:",
+          "  trigger: github-action",
+          "  poll-minutes: 10",
+          "",
+        ].join("\n"),
+      },
+    });
+    const said: string[] = [];
+    const code = await syncMain([], {
+      root,
+      pkg: PACKAGE,
+      settings: () => resolveFiles(filesDeps(root, {})),
+      stale: async () => null,
+      defaultBranch: async () => "trunk",
+      out: () => {},
+      err: (l) => void said.push(String(l)),
+      fetch: (s) => fetching(s.repository),
+      show: () => null,
+    });
+    expect([code, said]).toEqual([0, []]);
+    return { own, lock: readAt(root, ".lunamill/config.lock")! };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
 
 describe("selectToStart", () => {
   it("starts Ready tickets in key order, letters first and then the number as a number", () => {
@@ -733,6 +784,16 @@ describe("the poller you host", () => {
     'config from .lunamill/config.lock on trunk: board 1, ready column "Ready", label "lunamill", 20 builds an hour';
   const MANUAL =
     "not polling: builds.trigger is manual on trunk, not own-server";
+
+  it("polls from the lock synced where own-server is set over a preset's poll-minutes", async () => {
+    const { lock } = await synced(["builds:", "  trigger: own-server"]);
+    const { d, state, logs } = host({ lock });
+
+    await hosted(d, state);
+
+    expect(logs[0]).toBe(SETTINGS_LINE);
+    expect(state.reason).toBeNull();
+  });
 
   it("starts a card in the ready column the lock names", async () => {
     const { d, state, dispatches } = host();
@@ -2117,6 +2178,27 @@ describe("one pass for every repository on an organization's board", () => {
           READS,
         );
         expect(o.dispatches().map(([repo]) => repo)).toEqual(["acme/api"]);
+      },
+    );
+
+    it.each([
+      ["tickets.board", ["tickets:", "  board: none"]],
+      ["tickets.columns.ready", ["tickets:", "  columns:", "    ready: none"]],
+    ])(
+      "is left as manual when the file sets %s to none over a preset that says github-action",
+      async (_, body) => {
+        const { own, lock } = await synced(body);
+        const o = org({
+          ready: ["acme/web"],
+          own: { "acme/web": own },
+          lock: { "acme/web": lock },
+        });
+
+        expect(await o.run()).toBe(0);
+        expect(o.logs).toEqual([
+          "acme/web: builds.trigger is manual there, so its tickets are left",
+        ]);
+        expect(o.dispatches()).toEqual([]);
       },
     );
 

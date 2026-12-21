@@ -751,3 +751,258 @@ describe("a repository whose preset's repository runs the organization's poller"
     );
   });
 });
+
+describe("a line the organization's poller never reads", () => {
+  const PRESET = [
+    "version: 1",
+    "tickets:",
+    "  board: 7",
+    "  columns:",
+    "    backlog: Backlog",
+    "    refining: none",
+    "    ready: Ready",
+    "    building: none",
+    "    review: none",
+    "    done: Done",
+    "builds:",
+    "  trigger: github-action",
+    "  poll-minutes: 10",
+    "",
+  ].join("\n");
+  const FILE = pollerWorkflow({
+    owner: "acme",
+    version: "0.4.0",
+    pollMinutes: 10,
+  });
+  const LATER = "acme/later";
+  /** A repository that follows `presets`, of a repository that holds the
+   * poller's file and a preset in `node/`, with `body` its own. */
+  const following = (
+    body: string[],
+    {
+      presets = [ACME],
+      later,
+      root: settings = PRESET,
+    }: { presets?: string[]; later?: string; root?: string } = {},
+  ) => {
+    root = repo(own(later ? [...presets, LATER] : presets, body));
+    install(root, REPO, {
+      "": { settings, others: { [POLLER_FILE]: FILE } },
+      node: { settings: "version: 1\nbuilds:\n  trigger: github-action\n" },
+    });
+    if (later) install(root, LATER, { "": { settings: later } });
+  };
+  const ANOTHER = "set builds.trigger to own-server or manual";
+  const line = (text: string) =>
+    `.lunamill/config.yaml: ${text}. Take the line out, or ${ANOTHER}`;
+
+  it.each<[string, string[], string]>([
+    [
+      "tickets.board",
+      ["tickets:", "  board: 9"],
+      "tickets.board: is 9, but the poller in acme/lunamill-config reads board 7, so a ticket on yours never starts a build",
+    ],
+    [
+      "tickets.columns.ready",
+      ["tickets:", "  columns:", "    ready: Go"],
+      "tickets.columns.ready: is Go, but the poller in acme/lunamill-config reads the column Ready, so a ticket in yours never starts a build",
+    ],
+    [
+      "tickets.labels.lunamill",
+      ["tickets:", "  labels:", "    lunamill: robots"],
+      "tickets.labels.lunamill: is robots, but the poller in acme/lunamill-config looks for the label lunamill, so a ticket with yours never starts a build",
+    ],
+    [
+      "builds.max-per-hour",
+      ["builds:", "  max-per-hour: 5"],
+      "builds.max-per-hour: is 5, but the poller in acme/lunamill-config uses 20",
+    ],
+    [
+      "builds.poll-minutes",
+      ["builds:", "  poll-minutes: 30"],
+      "builds.poll-minutes: is 30, but the poller in acme/lunamill-config runs every 10 minutes",
+    ],
+    [
+      "tickets.board, none with the trigger kept",
+      ["tickets:", "  board: none", "builds:", "  trigger: github-action"],
+      "tickets.board: is none, but the poller in acme/lunamill-config reads board 7, so a ticket on yours never starts a build",
+    ],
+  ])(
+    "stops sync and config check on %s, writing nothing",
+    async (_, body, said) => {
+      following(body);
+      const before = read(root, LOCK);
+      const r = await sync();
+      expect([r.code, r.out, r.err]).toEqual([1, [], [line(said)]]);
+      expect(read(root, LOCK)).toBe(before);
+      expect(read(root, ".github/workflows/lunamill.yml")).toBeNull();
+      const c = deps(root);
+      expect(await config(["check"], c.d)).toBe(1);
+      expect(c.err).toEqual([line(said)]);
+    },
+  );
+
+  it("prints one line for each such key, in the docs' order", async () => {
+    following(["builds:", "  max-per-hour: 5", "tickets:", "  board: 9"]);
+    expect((await sync()).err.join("\n").split("\n")).toEqual([
+      expect.stringMatching(/^\.lunamill\/config\.yaml: tickets\.board: is 9/),
+      expect.stringMatching(
+        /^\.lunamill\/config\.yaml: builds\.max-per-hour: is 5/,
+      ),
+    ]);
+  });
+
+  it("names the preset that sets it, and says to take the line out of that one", async () => {
+    following([], { later: "version: 1\nbuilds:\n  max-per-hour: 5\n" });
+    expect((await sync()).err).toEqual([
+      `acme/later: builds.max-per-hour: is 5, but the poller in acme/lunamill-config uses 20. Take the line out of that preset, or ${ANOTHER}`,
+    ]);
+  });
+
+  it("says nothing of the value the poller reads, a column's and a label's whatever their capitals", async () => {
+    following([
+      "tickets:",
+      "  board: 7",
+      "  columns:",
+      "    ready: READY",
+      "  labels:",
+      "    lunamill: Lunamill",
+      "builds:",
+      "  max-per-hour: 20",
+      "  poll-minutes: 10",
+    ]);
+    expect((await sync()).code).toBe(0);
+  });
+
+  it.each(["own-server", "manual"])(
+    "says nothing when builds.trigger is %s",
+    async (trigger) => {
+      following([
+        "tickets:",
+        "  board: 9",
+        "builds:",
+        `  trigger: ${trigger}`,
+        "  max-per-hour: 5",
+      ]);
+      expect((await sync()).code).toBe(0);
+    },
+  );
+
+  it("says nothing of the board and its column when the preset the poller reads has none", async () => {
+    following(PRESET.replace(/^version: 1\n|\nbuilds:[^]*$/g, "").split("\n"), {
+      root: "version: 1\nbuilds:\n  trigger: github-action\n",
+    });
+    expect((await sync()).code).toBe(0);
+  });
+
+  it("compares with what the lock records under a preset in a folder, and with nothing for one pinned before it did", async () => {
+    following(["builds:", "  max-per-hour: 5"], { presets: [NODE] });
+    expect((await sync()).err).toEqual([
+      line(
+        "builds.max-per-hour: is 5, but the poller in acme/lunamill-config uses 20",
+      ),
+    ]);
+    const { pollerReads: _, ...pin } = pinsOf(read(root, LOCK), load).find(
+      (p) => p.name === NODE,
+    )!;
+    lockPin(root, pin);
+    expect((await sync()).code).toBe(0);
+    // The preset at the root is what the poller reads, wherever it is listed.
+    put(
+      root,
+      ".lunamill/config.yaml",
+      own([NODE, ACME], ["builds:", "  max-per-hour: 5"]),
+    );
+    expect((await sync()).code).toBe(1);
+  });
+
+  it("keeps what the lock records of the poller through a sync", async () => {
+    following([], { presets: [NODE] });
+    expect((await sync()).code).toBe(0);
+    expect(read(root, LOCK)).toContain(
+      [
+        "    poller: true",
+        "    poller-reads: # from lunamill-preset.yaml at that commit",
+        "      board: 7",
+        "      ready: Ready",
+        "      label: lunamill",
+        "      max-per-hour: 20",
+        "      poll-minutes: 10",
+        "    settings:",
+      ].join("\n"),
+    );
+  });
+
+  it("goes on reading a lock synced before the line was refused", async () => {
+    following(["builds:", "  trigger: own-server", "  max-per-hour: 5"]);
+    await sync();
+    put(
+      root,
+      LOCK,
+      read(root, LOCK)!.replace(
+        /trigger: own-server/,
+        "trigger: github-action",
+      ),
+    );
+    const s = await loadSettings(defaultDeps(root, {}));
+    expect([s.builds.pollerIn, s.builds.maxPerHour]).toEqual([REPO, 5]);
+  });
+});
+
+describe("the lock written over a preset's settings turned off", () => {
+  it("reads back as the settings the files give", async () => {
+    root = repo(
+      own(
+        [ACME],
+        [
+          "specs: { check: none }",
+          "commands:",
+          "  gate: none",
+          "  test-one: none",
+          "  coverage: none",
+          "  relock: none",
+          "site:",
+          "  design-guide: none",
+          "  pages: none",
+          "  widths: none",
+          "  hide: none",
+          "cloud:",
+          "  allowed-hosts: none",
+          "plugins:",
+          "  refine: { refiner: none, mockups: none }",
+          "  build: { reviewers: none }",
+          "  test: { reviewers: none }",
+          "tickets: { board: none }",
+        ],
+      ),
+    );
+    install(root, REPO, {
+      "": {
+        settings: [
+          "version: 1",
+          "specs: { type: openspec, check: make specs }",
+          "commands: { gate: [a], test-one: b, coverage: { run: c, report: d }, relock: e }",
+          'site: { start: s, url: "http://localhost:$PORT", design-guide: D.md, pages: [/a], widths: [500], hide: [.x] }',
+          "cloud: { allowed-hosts: [acme.example] }",
+          "plugins:",
+          "  refine: { refiner: { skill: r }, mockups: { skill: m } }",
+          "  build: { reviewers: [{ agent: v, files: [a] }] }",
+          "  test: { reviewers: [{ agent: t }] }",
+          "tickets:",
+          "  board: 7",
+          "  columns: { backlog: B, refining: none, ready: R, building: none, review: none, done: D }",
+          "builds: { trigger: github-action, poll-minutes: 10 }",
+          "",
+        ].join("\n"),
+      },
+    });
+    expect((await sync()).code).toBe(0);
+    const files = (await resolveFiles(filesDeps(root, {}))).settings;
+    const locked = await loadSettings(defaultDeps(root, {}));
+    const { plugins: _p, ...rest } = files;
+    expect(locked).toMatchObject(rest);
+    const used = (s: Settings) => pluginsOf(s, () => true).map((p) => p.name);
+    expect(used(locked)).toEqual(["lunamill-refine", "lunamill-mutate"]);
+    expect(used(files)).toEqual(used(locked));
+  });
+});

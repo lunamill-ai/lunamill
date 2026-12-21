@@ -569,8 +569,10 @@ export async function add(argv: string[], d: PresetDeps): Promise<number> {
     if (!setters.has(name) || key.startsWith(".claude/")) continue;
     const mine = valueOf(after, key, name);
     const src = after.resolution.sources.get(key);
+    // Set, and dropped with a value it went with.
+    if (!src) continue;
     const list = pluginListOf(key);
-    if (src?.from === OWN) {
+    if (src.from === OWN) {
       const theirs = valueInEffect(after, key);
       if (stable(theirs) === stable(mine)) continue;
       yours.push({
@@ -1126,7 +1128,8 @@ type Mark = { from: string; state?: "chosen" | "not-chosen" };
 export function readMark(text: string | undefined | null): Mark {
   const t = text?.trim();
   if (!t) return { from: OWN };
-  if (t === "default") return { from: "default" };
+  if (t === "default" || t.startsWith("default, since "))
+    return { from: "default" };
   if (t.startsWith("over ")) return { from: OWN };
   let m = /^(.+), chosen over .+$/.exec(t);
   if (m) return { from: m[1]!, state: "chosen" };
