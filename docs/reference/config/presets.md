@@ -36,5 +36,6 @@ presets:
 
 [Presets](../../concepts/presets.md) says
 [how they combine](../../concepts/presets.md#how-presets-combine),
+[how to change what one sets](../../concepts/presets.md#changing-what-a-preset-sets),
 [when the pin moves](../../concepts/presets.md#when-a-preset-changes), and
 [what one can't set](../../concepts/presets.md#what-a-preset-cant-set).
