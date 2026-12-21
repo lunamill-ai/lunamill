@@ -234,3 +234,34 @@ are answers.
 
 Step 5 asks here rather than acts: put each ticket it would open in the
 comment as a numbered question, and open it once a reply agrees.
+
+## Run by a reader
+
+A `lunamill-ticket-reader` refines one ticket of several for another session,
+and posts nothing. For a ticket whose draft comes first it does steps 1, 2,
+4, and 7, without the `refining` marker, writes `.dx-first/N/draft.md`, and
+ends with `lunamill skill end dx-first`. It asks nobody and opens no ticket:
+what step 5 would open is a question in the draft. It hands back
+`result: first`, with the draft's path and how many questions it holds.
+
+The session that started it does the rest, once its own list of questions is
+answered:
+
+1. Write `.dx-first/N/comment.md` from the draft, as "Nobody in the session"
+   describes, and post it, so a later session or a build finds the draft:
+
+   ```bash
+   lunamill ticket comment N --body-file .dx-first/N/comment.md
+   lunamill ticket waiting N
+   ```
+
+2. Render `draft.html` and give the owner the page, as step 0 says, with how
+   to answer:
+
+   ```text
+   #59 Add a returns page · draft, round 1
+   Read it at https://claude.ai/artifact/Dg4f…, then answer here. In a later
+   session, run /dx-first 59.
+   ```
+
+An answer in that session is round 2, from step 3 on.

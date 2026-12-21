@@ -134,6 +134,7 @@ files:
   - .claude/skills/lunamill-trace/SKILL.md
   - .claude/agents/lunamill-credentials-reader.md
   - .claude/agents/lunamill-test-reviewer.md
+  - .claude/agents/lunamill-ticket-reader.md
   - .claude/agents/lunamill-ticket-readiness.md
   - .lunamill/approval-policies/credentials/find.mts
   - .lunamill/rules.md

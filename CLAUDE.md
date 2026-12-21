@@ -145,7 +145,9 @@ own `.lunamill/config.yaml`, and a docs page is `README.md` or one under
 `docs/` other than `docs/developing.md`. Skip it for a small change
 ("Small changes" in `.lunamill/rules.md`), and a bug fix that restores
 intended behavior. When `dx-first` posts its
-draft as a comment and waits, refinement stops there too.
+draft as a comment and waits, refinement stops there too. A reader, which
+refines one ticket of several, runs it as "Run by a reader" in that skill
+says, and hands the draft to its session.
 
 **Refine from `## Proposed docs`.** Each behavior it shows, in a
 transcript, a file, a diagram, or the docs page, becomes a Spec line, or
@@ -215,8 +217,8 @@ organization up: in particular `merge-policy.mts`, `review-verdict.mts`,
 `approval-policies.mts`, `approval-agent.mts`, and
 `approval-policies/credentials/find.mts`, which decide what waits for a
 person,
-the `guard*.mts` files, `lib/work-status.mts`, `commands.mts` and the
-`lib/plan.mts`, `lib/changes.mts`, and `lib/paths.mts` it and the commit
+the `guard*.mts` files, `lib/work-status.mts`, `lib/next-tickets.mts`,
+`commands.mts` and the `lib/plan.mts`, `lib/changes.mts`, and `lib/paths.mts` it and the commit
 guard decide what runs with,
 `workflow-files.mts`, `session.mts` and the `session-*.mts` files,
 `handoff/`, `agent/claude-code-session.mts`, `review-record.mts`,

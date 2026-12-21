@@ -641,6 +641,7 @@ describe("Lunamill's core", () => {
     ".claude/skills/lunamill-mutate/SKILL.md",
     ".claude/skills/lunamill-trace/SKILL.md",
     ".claude/agents/lunamill-ticket-readiness.md",
+    ".claude/agents/lunamill-ticket-reader.md",
     ".claude/agents/lunamill-test-reviewer.md",
   ];
 

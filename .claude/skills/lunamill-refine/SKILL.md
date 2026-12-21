@@ -1,6 +1,6 @@
 ---
 name: lunamill-refine
-description: "Turn a ticket into a spec an agent can build without asking anything: settles the owner's decisions with defaults and mockups, in the session or in one issue comment, writes the spec into the issue body, and has lunamill-ticket-readiness read it cold. Use when asked to refine, groom, scope, or clarify an issue."
+description: "Turn a ticket into a spec an agent can build without asking anything: settles the owner's decisions with defaults and mockups, in the session or in one issue comment, writes the spec into the issue body, and has lunamill-ticket-readiness read it cold. Takes several issues at once, by their numbers or as `next COUNT`, and asks everything in one list. Use when asked to refine, groom, scope, or clarify an issue, or several."
 model: fable
 ---
 
@@ -94,6 +94,9 @@ Then, once REFINER has returned:
 ```bash
 lunamill skill end REFINER
 ```
+
+**Given more than one ticket, or `next COUNT`,** go to "Several tickets"
+now. The rest of this skill is what it does for each.
 
 Post the `refining` marker first ("Labels and markers"), then:
 
@@ -517,3 +520,179 @@ it, since moving the card starts nothing. Otherwise say moving it to
 Ready builds it in GitHub Actions, which a local session does with
 `ready` when the owner asks it to, and that telling a local session to
 work it builds it there.
+
+## Several tickets
+
+Two tickets or more are refined side by side, by one
+`lunamill-ticket-reader` agent on each. A reader does steps 0 to 2 and drafts
+the body, in a folder of its own. This session gathers the questions, asks
+them once, and runs every command that writes to a ticket. It does not read
+the tickets' code itself: its context has to hold all of them.
+
+When step 0 found another refiner, refining several at once is this skill's
+alone, and that one takes one ticket at a time. Say so, invoke nothing, and
+stop:
+
+```bash
+lunamill skill end lunamill-refine
+```
+
+**1. Which tickets.** With `next COUNT`, `lunamill ticket next COUNT` prints
+them, and those it passed over. Then mark them all with one command, which
+prints a line for each that joined and why another can't:
+
+```bash
+lunamill ticket refining N...
+```
+
+When one ticket is left, by either command, refine it as one ticket, from
+step 0: a reader is refused where there is no batch. When none is, say why
+and stop. Otherwise say it starts, in this shape, with the titles from
+`lunamill ticket next`, or from `lunamill ticket list` for tickets the owner
+named:
+
+```text
+The next 5 tickets in your Backlog that wait on nothing: #51, #52, #53, #54, and #55.
+Passed over: #56 waits on #53.
+
+Refining 5 tickets at once, with one reader on each:
+
+  #51  Add a dark mode toggle
+  #52  Let shoppers save a cart for later
+
+Each reader reads its ticket and the code it would change, and changes
+neither. I'll bring every question in one list once all 5 are read.
+```
+
+The first two lines are for `next`. For tickets the owner named, those that
+can't join come first:
+
+```text
+Not refining 2 of the 7 you named:
+
+  #48  is closed
+  #57  is being refined in another session, local 502d66cf
+```
+
+With more than five, the second line is "Refining 8 tickets, 5 at a time. The
+last 3 start as readers finish."
+
+**2. Start the readers,** five at a time, those that start together in one
+message, and the next as one finishes. Make each a folder with `mktemp -d`.
+Each prompt is:
+
+```text
+lunamill-ticket: 51
+
+Your folder: /tmp/tmp.k2Jx9
+A person is in the session.
+```
+
+The first line stands alone, and ties the reader to its ticket: Lunamill
+refuses a reader without it, and counts what the reader spends on that
+ticket. Every agent started for one ticket of the batch gets the same first
+line, `lunamill-ticket-readiness` included.
+
+**3. Finish each one that has no question** as its reader comes back with
+`result: refined`, without waiting for the others:
+
+1. Write what it handed back: the body with `lunamill ticket edit`, the
+   `spec` label by step 1's rule, and each blocker by step 4's.
+2. Check it, as step 5 says, naming the ticket on the prompt's first line.
+   Hand the findings back to its reader (below), and read twice at most.
+3. Post the closing comment, whose text is the reader's sentence, with
+   `lunamill ticket refined N --before-file`. When it prints `missing:`
+   lines, they go back to the reader too.
+
+`refined` and `waiting` print what the ticket has cost after `posted`. Keep
+that figure for the last table.
+
+**Going back to a reader** is a message to the agent that ran, which still
+has what it read. Where the coding agent can't send one, start a new reader
+with the same first line, the same folder, and what it is to fold in.
+
+**4. Say where all of them stand,** once every reader is back:
+
+```text
+All 6 are read. 3 need nothing from you, 2 have questions, and 1 has a draft for you:
+
+  #51  no questions   refined
+  #54  no questions   refined
+  #55  no questions   refined
+  #52  2 questions
+  #53  1 question
+  #59  draft, round 1   3 questions, each with my pick
+
+3 questions in all, and 1 draft to read after them.
+```
+
+A ticket that ends here is named with what to do about it, and stays In
+refinement:
+
+```text
+  #58  not refined: it would take more than five questions, so it is
+       several tickets. Run /lunamill-refine 58 to settle the split.
+  #55  not refined: its reader stopped (the subscription's limit was
+       reached). Run /lunamill-refine 55 once the limit resets.
+```
+
+The first is `result: split`, which is not asked in the list. The second is a
+reader that ended with none of the four results, with its reason.
+
+**5. Ask everything once.** Send the mockups first, each named by its ticket.
+Then ask every reader's questions with `AskUserQuestion`, four to a call,
+ticket by ticket, as step 3 says for one. Each question opens with its ticket
+and its place, "#52 Let shoppers save a cart for later · 1 of 2", then the
+question on its own line.
+
+Send each reader its answers, and finish its ticket as item 3 does, with
+`lunamill ticket refined N` and no closing comment. A question an answer
+raised is asked once more, with any others there are by then. Where the
+answer is which repositories, record it with
+`lunamill ticket repositories N --set`, run `lunamill workspace N`, and send
+the reader the folders it printed. It comes back with the rest of its
+questions or its body.
+
+Don't list a ticket's Spec lines, assumptions, or non-goals and ask whether
+they stand, as step 3 does for one ticket. The owner reads them in the body,
+where they approve it.
+
+**6. Then each `result: first`.** Give the owner what the reader wrote, as
+that step's own skill says a session does with what a reader hands it, and
+run `lunamill ticket waiting N`. The ticket is not refined until the owner
+approves it.
+
+**7. Say how it ended,** with what step 6 checks first, and each cost from
+the line its command printed:
+
+```text
+Refined 5 tickets. Each waits for your approval, with its card In refinement.
+
+  #    Questions  Cost
+  #51  0          $0.12
+  #52  2          $0.31
+  #53  1          $0.18
+  #54  0          $0.09
+  #55  0          $0.14
+  #59  draft, round 1   $0.84
+
+Recorded while refining: #55 waits on #53, so its build starts after #53 merges.
+
+To approve one, move its card to Ready, or tell me which to move:
+"move 51, 54, and 55 to Ready".
+```
+
+How to approve follows step 6: where a moved card starts nothing, the last
+lines say to tell a session which to build. Each ticket not refined has its
+line from item 4 here too. When the owner names the ones to move, run
+`lunamill ticket ready N` for each. End the skill's run:
+
+```bash
+lunamill skill end lunamill-refine
+```
+
+**Nobody in the session.** Items 1 to 3 are the same, and there is no list.
+Each ticket with questions gets a comment round of its own, as "In a comment,
+otherwise" says, from the body and the questions its reader handed back, then
+`lunamill ticket waiting N`. A `split` is a round with that one question,
+and a `first` is posted as that step's own skill says with nobody there.
