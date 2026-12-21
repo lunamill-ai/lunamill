@@ -1651,6 +1651,15 @@ describe("turning off what a preset sets", () => {
     ]);
   });
 
+  it("names every preset that sets a key left blank", async () => {
+    following(EVERYTHING, block("specs.check", ""), {
+      later: "version: 1\nspecs:\n  check: make other\n",
+    });
+    expect((await check()).err).toEqual([
+      `.lunamill/config.yaml: specs.check: is blank, so ${ACME}'s and ${LATER}'s still apply. Write none to turn it off, or take the line out`,
+    ]);
+  });
+
   it("accepts an empty block no preset sets anything in", async () => {
     following("version: 1\npr-review: true\n", ["commands:"]);
     expect((await check()).code).toBe(0);

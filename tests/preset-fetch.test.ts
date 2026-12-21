@@ -378,6 +378,20 @@ describe("a preset at one commit", () => {
     },
   );
 
+  it("pins a preset in a folder whose root preset is not YAML, recording nothing of what the poller reads", () => {
+    root = repo(own([]));
+    const commit = publish(REPO, {
+      "": {
+        settings: "version: [\n",
+        others: { [POLLER_FILE]: "name: Lunamill poller\n" },
+      },
+      node: { settings: "version: 1\n" },
+    });
+    expect(pinAt(fetching(), NODE, commit, load)).not.toHaveProperty(
+      "pollerReads",
+    );
+  });
+
   it("says whether the commit's repository holds an organization's poller, for a preset in any folder of it", () => {
     root = repo(own([]));
     const commit = publish(REPO, {
