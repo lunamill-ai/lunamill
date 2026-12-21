@@ -425,8 +425,13 @@ export function runsIn(files: TranscriptFile[], where: Where): Run[] {
       for (const o of open.toReversed()) end(o, lastAt, "rule");
 
     if (self !== null) {
-      const times = entries.map(timeOf).filter((t) => !Number.isNaN(t));
-      if (times.length > 0) {
+      const timed = entries.filter((e) => !Number.isNaN(timeOf(e)));
+      // Its transcript opens with copies of the owner's earlier messages, as
+      // attachments that keep the times those were sent.
+      const own = timed.filter(
+        (e) => e.type === "user" || e.type === "assistant",
+      );
+      if (own.length > 0) {
         const { source, name } = agentSource(file.meta, where);
         runs.push({
           run: self,
@@ -434,10 +439,10 @@ export function runsIn(files: TranscriptFile[], where: Where): Run[] {
           ...(name === undefined ? {} : { name }),
           source,
           parent: null,
-          at: new Date(Math.min(...times)).toISOString(),
+          at: new Date(Math.min(...own.map(timeOf))).toISOString(),
           ends: [
             {
-              at: new Date(Math.max(...times)).toISOString(),
+              at: new Date(Math.max(...timed.map(timeOf))).toISOString(),
               ended: "exact",
             },
           ],

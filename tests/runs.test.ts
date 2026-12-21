@@ -164,6 +164,16 @@ class Transcript {
     });
   }
 
+  /** A message the owner sent at `timestamp`, as Claude Code copies it to
+   * the top of an agent's transcript. */
+  forwarded(text: string, timestamp: string): void {
+    this.push({
+      type: "attachment",
+      timestamp,
+      attachment: { type: "queued_command", prompt: text, timestamp },
+    });
+  }
+
   say(text = "ok"): string {
     return this.push({
       type: "assistant",
@@ -269,6 +279,22 @@ describe("where a run starts", () => {
         ends: [{ at: last, ended: "exact" }],
       },
     ]);
+  });
+
+  it("starts an agent when it began, not at a message sent before it that its transcript opens with", () => {
+    const a = new Transcript(Date.UTC(2026, 11, 2, 22, 0, 5));
+    a.forwarded("Picks stand", "2026-12-02T16:30:00.000Z");
+    const first = a.message("Look it up");
+    const last = a.say();
+
+    const [run] = runsIn(
+      [sub("x1", a, { agentType: "Explore", toolUseId: "toolu_a1" })],
+      where(),
+    );
+    expect(run).toMatchObject({
+      at: first,
+      ends: [{ at: last, ended: "exact" }],
+    });
   });
 });
 
