@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  agentSessionId,
   ciRunId,
   homeOf,
   pullStateId,
@@ -160,5 +161,15 @@ describe("a ticket state's event", () => {
     expect(idsOf([{ ...one, key: "5" }])[0]).not.toBe(id);
     expect(idsOf([{ ...one, state: "not planned" }])[0]).not.toBe(id);
     expect(idsOf([{ ...one, at: "2026-11-02T09:00:01Z" }])[0]).not.toBe(id);
+  });
+});
+
+describe("the session an agent is sent as", () => {
+  it("is one UUID for a session and run, in every release, and another for any other", () => {
+    const id = agentSessionId("s1", "toolu_1");
+
+    expect(id).toBe("5fa59a6f-c49d-5e00-b270-4df8f21c3d2f");
+    expect(agentSessionId("s2", "toolu_1")).not.toBe(id);
+    expect(agentSessionId("s1", "toolu_2")).not.toBe(id);
   });
 });

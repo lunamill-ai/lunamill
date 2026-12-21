@@ -40,6 +40,7 @@ const TICKET_STEPS = [
   "blockers",
   "block",
   "unblock",
+  "next",
   "supports",
 ];
 const PR_STEPS = [
@@ -84,6 +85,8 @@ const pr = (sub: string, args: string): Command => ({
 });
 
 const TICKET_ARGS: Record<string, string> = {
+  refining: "N...",
+  next: "COUNT",
   refined: "N [--check] [--before-file FILE]",
   stop: 'N "reason"',
   view: "N [--field title|state|labels|body|ref] [--json]",
@@ -488,5 +491,17 @@ export const COMMANDS: Command[] = [
     args: "",
     reads: "machine",
     run: async () => (await import("./guard.mts")).run("credentials"),
+  },
+  {
+    words: ["guard", "reader"],
+    args: "",
+    reads: "machine",
+    run: async () => (await import("./guard.mts")).run("reader"),
+  },
+  {
+    words: ["guard", "agent"],
+    args: "",
+    reads: "machine",
+    run: async () => (await import("./guard-agent.mts")).run(),
   },
 ];

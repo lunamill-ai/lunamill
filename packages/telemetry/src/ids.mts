@@ -83,6 +83,11 @@ export function requestId(of: {
 export const workingId = (session: string, start: string, at: string) =>
   factId(`working:${session}|${iso(start)}|${iso(at)}`);
 
+/** The session an agent is sent as when it works for a ticket of its own,
+ * from its session's ID and its run's. */
+export const agentSessionId = (session: string, run: string) =>
+  factId(`agent-session:${session}|${run}`);
+
 /** One window of what a session worked on, closed once. */
 export const workId = (session: string, start: string) =>
   factId(`work:${session}|${iso(start)}`);

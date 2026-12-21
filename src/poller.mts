@@ -60,12 +60,12 @@ import { HttpError, fetchTransport, statusOf } from "./tickets/transport.mts";
 import { isSingleFile, packageVersion } from "./lib/package-root.mts";
 import {
   boardOf,
-  compareKeys,
   CredentialError,
   need,
   type Key,
   type Tickets,
 } from "./tickets/types.mts";
+import { byBoard } from "./lib/next-tickets.mts";
 import { linkPulls, ownLinks } from "./lib/pull-tickets.mts";
 import * as say from "./lib/output.mts";
 import { oldPathOf, readEitherAsync } from "./lib/old-layout.mts";
@@ -105,10 +105,7 @@ export function selectToStart(
         ).status === "Ready",
     )
     .map((issue) => issue.key)
-    .sort((a, b) => {
-      const rank = (k: Key) => board.items.get(k)?.rank ?? 0;
-      return rank(a) - rank(b) || compareKeys(a, b);
-    });
+    .sort(byBoard(board));
 }
 
 export function startMarker(): string {

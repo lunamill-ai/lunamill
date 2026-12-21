@@ -43,10 +43,11 @@ Three parties keep a record. Every fact telemetry needs is in one of them.
 
 ### Lunamill holds what the work was for
 
-| Fact                                                             | Where it is recorded                                                                            | Kept            | Sent today                                                                         | Read by the app today             |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | --------------- | ---------------------------------------------------------------------------------- | --------------------------------- |
-| Which ticket, pull request, and stage a session works, from when | The command that says so; the ticket's marker comments; the session's clock file on the machine | No stated limit | `session.work`: one for each window a command closed; `ticket.status`; `pr.ticket` | The envelope and `pr.ticket`: yes |
-| A cloud run's kind, start, and end                               | The Session job and Publish                                                                     | The run's logs  | `stage.ended`; its start is not sent                                               | No                                |
+| Fact                                                               | Where it is recorded                                                                            | Kept            | Sent today                                                                                                          | Read by the app today             |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| Which ticket, pull request, and stage a session works, from when   | The command that says so; the ticket's marker comments; the session's clock file on the machine | No stated limit | `session.work`: one for each window a command closed; `ticket.status`; `pr.ticket`                                  | The envelope and `pr.ticket`: yes |
+| Which ticket an agent works for, in a session that refines several | A hook that runs before the agent starts, in a file beside the session's clock                  | No stated limit | The agent's own `session.work`, under a session ID of its own, which its requests, working time, and runs carry too | Yes, as any session's             |
+| A cloud run's kind, start, and end                                 | The Session job and Publish                                                                     | The run's logs  | `stage.ended`; its start is not sent                                                                                | No                                |
 
 ### GitHub holds what happened to the ticket and the pull request
 
@@ -149,6 +150,26 @@ Three parties keep a record. Every fact telemetry needs is in one of them.
   and `isBuiltIn` false (**live**, 2026-12-02, Claude Code 2.1.310:
   installed into a scratch config folder, then loaded from that folder
   with `--plugin-dir`).
+
+- **S15. A hook can tie an agent to a ticket before it starts.** A
+  `PreToolUse` hook on the tool that starts an agent gets `session_id`,
+  `tool_use_id`, and `tool_input` with `subagent_type`, `prompt`, and
+  `description`, and can refuse the start, with the session seeing why. Its
+  `tool_use_id` is the `toolUseId` of S12 (**live**, 2026-12-20, Claude Code
+  2.1.310). The tool is `Agent`, and was `Task` before Claude Code 2.1.63
+  (**doc**, sub-agents).
+- **S16. When an agent starts, nothing yet says which call started it.**
+  `SubagentStart` gets `agent_id` and `agent_type` alone, and the agent's
+  `.meta.json` is not there yet. `SubagentStop` gets
+  `agent_transcript_path`, beside which it then is (**live**, 2026-12-20,
+  Claude Code 2.1.310).
+- **S17. An agent runs under its session's ID,** in
+  `CLAUDE_CODE_SESSION_ID`, so its commands and its session's look the same.
+  A `PreToolUse` hook on a command an agent runs gets the agent's `agent_id`
+  and `agent_type` (**live**, 2026-12-20, Claude Code 2.1.310).
+- **S18. A session can carry on with an agent it started,** which keeps what
+  it read (**doc**, sub-agents). The later requests are in the same
+  transcript.
 
 ### GitHub Actions, in the customer's repository
 

@@ -81,7 +81,7 @@ Re-run a failed run from its page on the Actions tab.
 
 ### Hooks
 
-`sync` adds six [hooks](../reference/glossary.md#hook) to `.claude/settings.json`. They run in a session
+`sync` adds seven [hooks](../reference/glossary.md#hook) to `.claude/settings.json`. They run in a session
 you start, never in a [cloud run](../reference/glossary.md#cloud-run):
 
 - **Before a shell command:** blocks a commit on your default branch, a
@@ -97,9 +97,12 @@ you start, never in a [cloud run](../reference/glossary.md#cloud-run):
   ticket stands.
 - **Before a file is read, searched, or listed:** refuses Lunamill's
   [credentials file](../security/credentials.md#the-file-on-your-machine).
+- **Before an agent starts:** ties each reader to its ticket when a session
+  [refines several at once](../workflow/refine.md#several-tickets-at-once),
+  so its cost is that ticket's.
 
 Each hook runs the `lunamill` command, so on a machine without it they
-block every shell command and say how to install it. That includes a
+block every shell command and agent, and say how to install it. That includes a
 session Claude hosts, such as Claude Code on the web. Put this in its
 environment's **Setup script**
 ([Claude's docs](https://code.claude.com/docs/en/cloud-environments)), as

@@ -1088,6 +1088,22 @@ describe("lunamill doctor", () => {
       );
     });
 
+    it("fails when only the hook that ties an agent to its ticket is gone", async () => {
+      const synced = JSON.parse(
+        withHooks(null, "node_modules/@lunamill-ai/lunamill/bin/lunamill.js"),
+      );
+      synced.hooks.PreToolUse = synced.hooks.PreToolUse.filter(
+        (g: { matcher: string }) => g.matcher !== "Agent|Task",
+      );
+      const r = doctor({
+        files: { ".claude/settings.json": JSON.stringify(synced) },
+      });
+      expect(await r.run()).toBe(1);
+      expect(r.out).toContain(
+        "✗ .claude/settings.json has Lunamill's hooks. Run lunamill sync",
+      );
+    });
+
     it("fails when the claude command is not installed", async () => {
       const r = doctor({ claude: false });
       expect(await r.run()).toBe(1);

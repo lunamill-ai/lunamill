@@ -432,10 +432,11 @@ describe("lunamill remove", () => {
     expect(r.has(".claude/settings.json")).toBe(false);
   });
 
-  it("takes out the guard on the credentials file with the other hooks", async () => {
+  it("takes out the guards on the credentials file and on agents with the other hooks", async () => {
     const onlyFactory = JSON.parse(withHooks(null, LAUNCHER));
     delete onlyFactory.attribution;
     expect(JSON.stringify(onlyFactory)).toContain("guard credentials");
+    expect(JSON.stringify(onlyFactory)).toContain("guard agent");
     const r = remove({
       files: {
         ...SYNCED,

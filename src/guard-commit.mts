@@ -38,7 +38,12 @@ import {
   type Deps as BranchDeps,
 } from "./lib/default-branch.mts";
 
-export type HookInput = { cwd?: string; tool_input?: { command?: string } };
+export type HookInput = {
+  cwd?: string;
+  /** The agent whose call it is; left out for the session's own. */
+  agent_type?: string;
+  tool_input?: { command?: string };
+};
 
 /** Heredoc bodies and quoted strings blanked, so a commit message, grep
  * pattern, or file body that mentions "git push -f" or "main" is not read as

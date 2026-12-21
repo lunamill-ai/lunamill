@@ -69,8 +69,6 @@ rules:
 
 Commit `.lunamill/config.yaml`, `.lunamill/config.lock`,
 `.lunamill/choices.yaml` if you chose, and the files it wrote.
-`lunamill init` adds presets the same way as it sets a repository up
-([Run `lunamill init`](../get-started/repository.md#run-lunamill-init)).
 In a monorepo, `--in 'services/*'` applies a preset to some folders only
 ([How presets combine](#how-presets-combine)).
 
@@ -109,12 +107,12 @@ Needs a choice:
 ```
 
 It is safe to merge as it stands. To choose otherwise, run
-`lunamill preset choices` on its branch and push what it wrote. It never
-merges itself, and closing it keeps the commit you have.
+`lunamill preset choices` on its branch and push what it wrote. Closing it
+keeps the commit you have.
 
-The job needs [builds in the cloud](../cloud/cloud-builds.md); without
-them, run [`lunamill update`](../maintain/updating.md#doing-it-yourself)
-yourself. A preset with a problem opens no pull request: the job fails
+Without [builds in the cloud](../cloud/cloud-builds.md), run
+[`lunamill update`](../maintain/updating.md#doing-it-yourself) yourself.
+A preset with a problem opens no pull request: the update job fails
 with the line that says what is wrong.
 
 ## Removing a preset
@@ -180,8 +178,7 @@ own, and add that.
 
 ## Writing a preset
 
-A preset is a folder in a repository on your code host. Write it, check
-it, and merge it, and each repository that follows it gets a pull request.
+A preset is a folder in a repository on your code host.
 
 ### Making the repository
 

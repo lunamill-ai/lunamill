@@ -10,6 +10,7 @@ import {
   type Deps,
   type State,
 } from "../src/reviewers.mts";
+import { newAgent, type WorkAgents } from "../src/lib/work-agents.mts";
 import { parseRuns, type ReviewerRun } from "../src/lib/work-status.mts";
 import { memoryTickets, type MemoryOptions } from "./memory-tickets";
 
@@ -43,6 +44,7 @@ function system(fail: MemoryOptions["fail"] = {}, firstCommentId = 77) {
 function deps(
   open: Deps["tickets"],
   clock: Deps["clock"] = () => ({ issue: "224", start: START.toISOString() }),
+  agents: WorkAgents = {},
 ) {
   const states = new Map<string, State>();
   const out: string[] = [];
@@ -51,12 +53,15 @@ function deps(
     tickets: open,
     now: () => now,
     clock,
+    agents: () => agents,
     readFile: (path) =>
       path === "agents/lunamill-test-reviewer.md"
         ? "---\nname: lunamill-test-reviewer\nmodel: sonnet\ntools: Read\n---\n\nBody."
         : path === "t.jsonl"
           ? TRANSCRIPT
-          : null,
+          : path === "t.meta.json"
+            ? '{"toolUseId":"toolu_1"}'
+            : null,
     state: {
       read: (session, issue) =>
         structuredClone(
@@ -402,5 +407,64 @@ describe("the reviewer runs' state file", () => {
 
   it.each([[null], [""], ["{"]])("starts empty from %j", (text) => {
     expect(parseState(text)).toEqual({ commentId: null, runs: [] });
+  });
+});
+
+describe("an agent that works for one ticket of several", () => {
+  const BATCH: Deps["clock"] = () => ({
+    issue: null,
+    batch: ["223", "224"],
+    start: START.toISOString(),
+  });
+  const agentOf = (type: string) => ({
+    toolu_1: newAgent("224", type, "2026-11-11T19:38:00.000Z"),
+  });
+  const stopped = (type: string) =>
+    input({
+      agent_type: type,
+      agent_transcript_path: "t.jsonl",
+      last_assistant_message: "Done.\n\nVerdict: pass",
+    });
+
+  it("is recorded on its own ticket when it stops, from when it was started, and not before", async () => {
+    const t = system();
+    const { d, later } = deps(t.open, BATCH, agentOf("lunamill-test-reviewer"));
+
+    await main("start", input(), "agents", d);
+    expect(t.bodies()).toEqual([]);
+
+    later(3);
+    await main("stop", stopped("lunamill-test-reviewer"), "agents", d);
+    expect(runsIn(t.bodies()[0]!)).toEqual([
+      expect.objectContaining({
+        reviewer: "lunamill-test-reviewer",
+        start: "2026-11-11T19:38:00.000Z",
+        end: "2026-11-11T19:43:00.000Z",
+        result: "passed",
+      }),
+    ]);
+  });
+
+  it("is recorded on its own ticket once the clock has moved to another", async () => {
+    const t = system();
+    const { d } = deps(
+      t.open,
+      () => ({ issue: "9", start: START.toISOString() }),
+      agentOf("lunamill-test-reviewer"),
+    );
+
+    await main("stop", stopped("lunamill-test-reviewer"), "agents", d);
+    expect(runsIn(t.bodies()[0]!)).toHaveLength(1);
+  });
+
+  it("is not recorded when it is a reader, whatever the clock holds", async () => {
+    const t = system();
+    const { d } = deps(t.open, undefined, agentOf("lunamill-ticket-reader"));
+    const read = d.readFile;
+    d.readFile = (path) =>
+      path === "agents/lunamill-ticket-reader.md" ? "---\n---" : read(path);
+
+    await main("stop", stopped("lunamill-ticket-reader"), "agents", d);
+    expect(t.bodies()).toEqual([]);
   });
 });

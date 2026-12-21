@@ -144,8 +144,6 @@ Merge it to finish. Left to do:
 
 Do each step. Where one needs more:
 
-- **Adding a gate command:** [Your commands](commands.md) shows
-  [`commands.gate`](../reference/config/commands.md#commandsgate).
 - **Running the poller on your own server:**
   [Hosting the poller](../cloud/hosting-the-poller.md#hosting-the-poller-own-server).
 - **Letting the workflow run in a public repository:**
@@ -157,5 +155,4 @@ Do each step. Where one needs more:
 
 Run `lunamill init` again to turn a part on or off. It asks again for no
 secret that is set, and opens a pull request titled "Change Lunamill's
-config". `lunamill doctor` checks the setup at any time
-([Commands](../reference/cli.md)).
+config".

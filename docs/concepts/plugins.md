@@ -241,5 +241,5 @@ rebuilds it.
 [preset](presets.md) can add plugins too, and you leave one out with
 `off: true`.
 
-A plugin replaces a step where it stands: it can't add a step or reorder
-them ([Why it works this way](../about/design.md#the-order-of-the-workflow-is-fixed)).
+A plugin can't add a step or reorder them
+([Why it works this way](../about/design.md#the-order-of-the-workflow-is-fixed)).
