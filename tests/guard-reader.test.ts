@@ -1,6 +1,7 @@
 // The guard on what a reader runs: it may read a ticket through Lunamill, and
 // write to none.
 import { describe, expect, it } from "vitest";
+import { COMMANDS } from "../src/commands-list.mts";
 import { guard } from "../src/guard.mts";
 
 const READER = "lunamill-ticket-reader";
@@ -19,7 +20,26 @@ async function run(command: string, agent_type?: string) {
   return { code, err };
 }
 
+/** What a reader may run, given the arguments that only read. */
+const READS = [
+  "view",
+  "answers",
+  "list",
+  "blockers",
+  "supports",
+  "link",
+  "branch",
+  "next",
+  "label",
+  "repositories",
+];
+
 const WRITES = [
+  // Every ticket command but those a reader may run, a new one included.
+  ...COMMANDS.filter((c) => c.words[0] === "ticket")
+    .map((c) => c.words[1]!)
+    .filter((sub) => !READS.includes(sub))
+    .map((sub) => `lunamill ticket ${sub} 51`),
   "lunamill ticket edit 51 --body-file b.md",
   "lunamill ticket comment 51 --body-file b.md",
   "lunamill ticket refining 51 52",

@@ -110,7 +110,9 @@ It is safe to merge as it stands. To choose otherwise, run
 `lunamill preset choices` on its branch and push what it wrote. Closing it
 keeps the commit you have.
 
-A preset with a problem opens no pull request: the job fails
+Without [builds in the cloud](../cloud/cloud-builds.md), run
+[`lunamill update`](../maintain/updating.md#doing-it-yourself) yourself.
+A preset with a problem opens no pull request: the update job fails
 with the line that says what is wrong.
 
 ## Removing a preset

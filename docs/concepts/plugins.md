@@ -242,4 +242,4 @@ rebuilds it.
 `off: true`.
 
 A plugin can't add a step or reorder them
-([Why](../about/design.md#the-order-of-the-workflow-is-fixed)).
+([Why it works this way](../about/design.md#the-order-of-the-workflow-is-fixed)).

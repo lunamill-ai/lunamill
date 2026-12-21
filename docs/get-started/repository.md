@@ -144,7 +144,6 @@ Merge it to finish. Left to do:
 
 Do each step. Where one needs more:
 
-- **Adding a gate command:** [Your commands](commands.md).
 - **Running the poller on your own server:**
   [Hosting the poller](../cloud/hosting-the-poller.md#hosting-the-poller-own-server).
 - **Letting the workflow run in a public repository:**

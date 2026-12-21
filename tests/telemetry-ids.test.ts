@@ -165,13 +165,10 @@ describe("a ticket state's event", () => {
 });
 
 describe("the session an agent is sent as", () => {
-  it("is a UUID, the same for the same session and run, and another for any other", () => {
+  it("is one UUID for a session and run, in every release, and another for any other", () => {
     const id = agentSessionId("s1", "toolu_1");
 
-    expect(id).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
-    );
-    expect(agentSessionId("s1", "toolu_1")).toBe(id);
+    expect(id).toBe("5fa59a6f-c49d-5e00-b270-4df8f21c3d2f");
     expect(agentSessionId("s2", "toolu_1")).not.toBe(id);
     expect(agentSessionId("s1", "toolu_2")).not.toBe(id);
   });

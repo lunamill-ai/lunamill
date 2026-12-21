@@ -226,7 +226,7 @@ describe("an agent that works for a ticket", () => {
     expect(new Set(untied.map((e) => e.session))).toEqual(new Set([SESSION]));
   });
 
-  it("has what the app took of its marked taken in the session's record, and is not sent again", async () => {
+  it("marks what the app took as taken in the session's record, and does not send it again", async () => {
     const sent = await send({ toolu_a: reader("51", 3) });
     expect(readRecord(env, SESSION)!.taken.toSorted()).toEqual(
       sent.map((e) => e.id).toSorted(),
@@ -330,6 +330,8 @@ describe("the windows of the agents that work for a ticket", () => {
   });
 });
 
+// lunamill.ai places a request in the window of its session with
+// `start < at <= end`, which is what the last test repeats.
 describe("a batch, placed as the dashboard places it", () => {
   it("puts every request of each agent on its own ticket, the session's own on none, and overlaps no session's windows", async () => {
     own([request("own1", 2), result(12), request("own2", 20), result(21)]);

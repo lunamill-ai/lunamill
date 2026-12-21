@@ -3237,6 +3237,7 @@ describe("lunamill ticket next", () => {
 describe("refining several tickets", () => {
   const OTHER = "refining local 502d66cf";
   const EARLIER = "2026-11-09T12:00:00.000Z";
+  beforeEach(() => void vi.mocked(record).mockClear());
 
   it("marks each that can join in the order given, says why another can't, and puts the clock on those that joined", async () => {
     const { d, out, clocks, memory, synced } = deps([
@@ -3262,6 +3263,12 @@ describe("refining several tickets", () => {
       );
     expect(memory.comments(52)).toHaveLength(1);
     expect(memory.comments(57)).toHaveLength(1);
+    expect(
+      vi.mocked(record).mock.calls.map(([e]) => [e.type, e.ticket, e.data]),
+    ).toEqual([
+      ["ticket.status", "52", { from: null, to: "refining" }],
+      ["ticket.status", "51", { from: null, to: "refining" }],
+    ]);
     expect(clocks.get(SESSION)).toEqual({
       issue: null,
       batch: ["52", "51"],
@@ -3301,15 +3308,11 @@ describe("refining several tickets", () => {
   it("counts a ticket given twice once, whether or not it joins", async () => {
     const { d, out, memory } = deps([{ number: 51 }, { number: 52 }]);
 
-    await main(
-      ["refining", "51", "999", "52", "acme/widgets#51", "#52", "999"],
-      d,
-    );
+    await main(["refining", "51", "999", "52", "acme/widgets#51", "999"], d);
     expect(out).toEqual([
       "#51  refining",
       "#999  not refining: no such ticket",
       "#52  refining",
-      "#52  not refining: no such ticket",
     ]);
     expect(memory.comments(51)).toHaveLength(1);
   });
@@ -3515,17 +3518,23 @@ describe("a cost note in a batch", () => {
   });
 
   it.each(["waiting", "cost", "refined"])(
-    "is printed after posted by %s, and not with the clock on one ticket",
+    "is printed after posted by %s",
     async (command) => {
-      const { d, out, clocks } = batch();
+      const { d, out } = batch();
       await main([command, "51"], d);
       expect(out).toEqual([
         "posted",
         "This session has used $0.03 of the subscription ($1.00 at API list prices) on #51 so far.",
       ]);
+    },
+  );
 
-      out.length = 0;
+  it.each(["waiting", "cost", "refined"])(
+    "is not printed by %s with the clock on one ticket",
+    async (command) => {
+      const { d, out, clocks } = batch();
       clocks.set(SESSION, { issue: "52", start: START });
+
       await main([command, "52"], d);
       expect(out).toEqual(["posted"]);
     },

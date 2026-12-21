@@ -111,7 +111,7 @@ To approve one, move its card to Ready, or tell me which to move:
 "move 51, 54, and 55 to Ready".
 ```
 
-Read each ticket, then approve it as you would one. Each ticket's cost
+Read each ticket, then approve it as above. Each ticket's cost
 shows against that ticket in [`lunamill status`](status.md) and on the
 board.
 
