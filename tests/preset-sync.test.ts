@@ -889,31 +889,56 @@ describe("a line the organization's poller never reads", () => {
   );
 
   it("says nothing of the board and its column when the preset the poller reads has none", async () => {
-    following(PRESET.replace(/^version: 1\n|\nbuilds:[^]*$/g, "").split("\n"), {
-      root: "version: 1\nbuilds:\n  trigger: github-action\n",
-    });
+    following(
+      [
+        "tickets:",
+        "  board: 9",
+        "  columns:",
+        "    backlog: Backlog",
+        "    refining: none",
+        "    ready: Go",
+        "    building: none",
+        "    review: none",
+        "    done: Done",
+      ],
+      { root: "version: 1\nbuilds:\n  trigger: github-action\n" },
+    );
     expect((await sync()).code).toBe(0);
   });
 
-  it("compares with what the lock records under a preset in a folder, and with nothing for one pinned before it did", async () => {
-    following(["builds:", "  max-per-hour: 5"], { presets: [NODE] });
+  const FIVE = ["builds:", "  max-per-hour: 5"];
+  /** Leaves out what the lock records the poller reads, as one written
+   * before it did. */
+  const unrecorded = () => {
+    const { pollerReads: _, ...pin } = pinsOf(read(root, LOCK), load).find(
+      (p) => p.name === NODE,
+    )!;
+    lockPin(root, pin);
+  };
+
+  it("compares with what the lock records under a preset in a folder", async () => {
+    following(FIVE, { presets: [NODE] });
     expect((await sync()).err).toEqual([
       line(
         "builds.max-per-hour: is 5, but the poller in acme/lunamill-config uses 20",
       ),
     ]);
-    const { pollerReads: _, ...pin } = pinsOf(read(root, LOCK), load).find(
-      (p) => p.name === NODE,
-    )!;
-    lockPin(root, pin);
+  });
+
+  it("compares with nothing for a preset in a folder pinned before the lock recorded it", async () => {
+    following(FIVE, { presets: [NODE] });
+    unrecorded();
     expect((await sync()).code).toBe(0);
-    // The preset at the root is what the poller reads, wherever it is listed.
-    put(
-      root,
-      ".lunamill/config.yaml",
-      own([NODE, ACME], ["builds:", "  max-per-hour: 5"]),
-    );
-    expect((await sync()).code).toBe(1);
+  });
+
+  it("compares with the preset at the root, wherever it is listed", async () => {
+    following(FIVE, { presets: [NODE, ACME] });
+    unrecorded();
+    expect((await sync()).err).toEqual([
+      line(
+        "builds.max-per-hour: is 5, but the poller in acme/lunamill-config uses 20",
+      ),
+    ]);
   });
 
   it("keeps what the lock records of the poller through a sync", async () => {
@@ -935,14 +960,13 @@ describe("a line the organization's poller never reads", () => {
 
   it("goes on reading a lock synced before the line was refused", async () => {
     following(["builds:", "  trigger: own-server", "  max-per-hour: 5"]);
-    await sync();
+    expect((await sync()).code).toBe(0);
+    const lock = read(root, LOCK)!;
+    expect(lock).toContain("trigger: own-server");
     put(
       root,
       LOCK,
-      read(root, LOCK)!.replace(
-        /trigger: own-server/,
-        "trigger: github-action",
-      ),
+      lock.replace("trigger: own-server", "trigger: github-action"),
     );
     const s = await loadSettings(defaultDeps(root, {}));
     expect([s.builds.pollerIn, s.builds.maxPerHour]).toEqual([REPO, 5]);

@@ -266,7 +266,7 @@ export function pinAt(
   const { repo, folder } = parseName(name);
   const dir = fetchCommit(d, repo, commit);
   const poller = existsSync(join(dir, POLLER_FILE));
-  const pollerReads = poller && folder ? rootReads(dir, repo, load) : undefined;
+  const pollerReads = folder ? rootReads(dir, repo, load) : undefined;
   return {
     name,
     commit,
@@ -283,6 +283,7 @@ function rootReads(
   repo: string,
   load: (text: string) => unknown,
 ): PollerReads | undefined {
+  if (!existsSync(join(dir, POLLER_FILE))) return undefined;
   try {
     return pollerReadsOf(
       readPreset(dir, repo, load, { valid: false }).settings,
@@ -318,16 +319,23 @@ export function shippedText(
 
 /** Whether a preset's own files, its `lunamill-preset.yaml` and everything
  * under the `agents/` and `skills/` beside it, differ between two commits
- * of its repository. Both are downloaded when the cache lacks them. */
+ * of its repository, or, for a preset in a folder, what the repository's
+ * poller reads does. Both are downloaded when the cache lacks them. */
 export function presetDiffers(
   d: FetchDeps,
   name: string,
   from: string,
   to: string,
+  load: (text: string) => unknown,
 ): boolean {
   const { repo, folder } = parseName(name);
-  const at = (commit: string) =>
-    stable(ownFiles(join(fetchCommit(d, repo, commit), folder)));
+  const at = (commit: string) => {
+    const dir = fetchCommit(d, repo, commit);
+    return stable([
+      ownFiles(join(dir, folder)),
+      folder ? (rootReads(dir, repo, load) ?? null) : null,
+    ]);
+  };
   return from !== to && at(from) !== at(to);
 }
 
@@ -358,6 +366,8 @@ export function pinFaults(
     const differs = `${LOCK_FILE}: ${pin.name} at ${short(pin.commit)} does not match what that commit holds. Run: lunamill update`;
     try {
       const held = pinAt(d, pin.name, pin.commit, load, { valid: false });
+      // An earlier release pins with no record of what the poller reads.
+      if (!pin.pollerReads) delete held.pollerReads;
       return same(held, pin) ? [] : [differs];
     } catch (e) {
       if (e instanceof PresetError) return [differs];

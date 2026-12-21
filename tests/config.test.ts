@@ -3398,9 +3398,15 @@ describe("none, with no preset to turn off", () => {
     expect(() => parse({ ...MINIMAL, commands })).toThrow(
       `.lunamill/config.yaml: ${key}: none turns a setting off, in place of all its commands. Write ./none for a command of that name`,
     );
+  });
+
+  it("runs a command of that name written ./none", () => {
     expect(
-      parse({ ...MINIMAL, commands: { gate: ["./none"] } }).commands.gate,
-    ).toHaveLength(1);
+      parse({
+        ...MINIMAL,
+        commands: { gate: ["./none"] },
+      }).commands.gate.map((c) => c.run),
+    ).toEqual(["./none"]);
   });
 
   it("runs the spec tool's own check for specs.check, and needs no spec tool", () => {
@@ -3427,11 +3433,15 @@ describe("none, with no preset to turn off", () => {
     );
   });
 
-  it("allows no host, and names no plugin in any role", () => {
+  it("allows no host", () => {
+    const s = parse({ ...MINIMAL, cloud: { "allowed-hosts": "none" } });
+    expect(s.cloud.allowedHosts).toEqual([]);
+  });
+
+  it("names no plugin of your own in any role", () => {
     const s = parse({
       ...MINIMAL,
       site: SITE,
-      cloud: { "allowed-hosts": "none" },
       plugins: {
         refine: { refiner: "none", mockups: "none" },
         build: { builders: "none", reviewers: "none" },
@@ -3439,7 +3449,6 @@ describe("none, with no preset to turn off", () => {
         conflicts: { resolvers: "none" },
       },
     });
-    expect(s.cloud.allowedHosts).toEqual([]);
     expect(pluginsOf(s, () => true).map((p) => p.name)).toEqual([
       "lunamill-refine",
       "lunamill-mutate",

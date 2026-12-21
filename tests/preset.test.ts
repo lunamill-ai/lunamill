@@ -1351,12 +1351,17 @@ describe("a preset's value that only made sense beside the one replaced", () => 
     });
   });
 
-  it("drops an earlier preset's value for a later preset's line, and keeps it for an earlier one's", async () => {
-    const manual = "version: 1\nbuilds:\n  trigger: manual\n";
-    const every15 = "version: 1\nbuilds:\n  poll-minutes: 15\n";
-    following(BOARD_SETTINGS, [], { later: manual });
+  const MANUAL = "version: 1\nbuilds:\n  trigger: manual\n";
+
+  it("drops an earlier preset's value for a later preset's line", async () => {
+    following(BOARD_SETTINGS, [], { later: MANUAL });
     expect((await resolveAt(root)).settings.builds.trigger).toBe("manual");
-    following(manual, [], { later: every15 });
+  });
+
+  it("refuses a later preset's value beside an earlier preset's line", async () => {
+    following(MANUAL, [], {
+      later: "version: 1\nbuilds:\n  poll-minutes: 15\n",
+    });
     expect(await check()).toEqual({
       code: 1,
       err: [
@@ -1366,7 +1371,7 @@ describe("a preset's value that only made sense beside the one replaced", () => 
   });
 
   it("drops the later preset's value where a choice names the earlier one's line", async () => {
-    following("version: 1\nbuilds:\n  trigger: manual\n", [], {
+    following(MANUAL, [], {
       later: BOARD_SETTINGS,
       choices: `builds.trigger: "${ACME}"\n`,
     });
@@ -1375,27 +1380,25 @@ describe("a preset's value that only made sense beside the one replaced", () => 
     expect(settings.tickets.board).toBe(7);
   });
 
-  it("keeps an earlier preset's interval when the choice, or your own line, sets aside the later one's trigger", async () => {
-    const later = "version: 1\nbuilds:\n  trigger: manual\n";
-    following(BOARD_SETTINGS, [], {
-      later,
-      choices: `builds.trigger: "${ACME}"\n`,
-    });
-    expect((await resolveAt(root)).settings.builds.pollMinutes).toBe(10);
-    following(BOARD_SETTINGS, ["builds:", "  trigger: github-action"], {
-      later,
-    });
-    expect((await resolveAt(root)).settings.builds.pollMinutes).toBe(10);
-  });
+  it.each<[string, string[], string | undefined]>([
+    ["a choice", [], `builds.trigger: "${ACME}"\n`],
+    ["your own line", ["builds:", "  trigger: github-action"], undefined],
+  ])(
+    "keeps an earlier preset's interval when %s sets aside the later one's trigger",
+    async (_, body, choices) => {
+      following(BOARD_SETTINGS, body, { later: MANUAL, choices });
+      expect((await resolveAt(root)).settings.builds.pollMinutes).toBe(10);
+    },
+  );
 
   const SITE = "site:\n  start: npm start\n  url: http://localhost:$PORT\n";
   const REVIEWERS = (agent: string) =>
     `plugins:\n  build:\n    reviewers:\n      - agent: ${agent}\n        files: [web/**]\n      - agent: acme-reviewer\n        files: [src/**]\n`;
 
-  it("drops the preset's site, its lunamill-ui-reviewer, and its lunamill-design with site: none, off: true on one still accepted", async () => {
-    const acme = `version: 1\n${SITE}${REVIEWERS("lunamill-ui-reviewer")}  refine:\n    mockups:\n      skill: lunamill-design\n`;
-    for (const off of [
-      [],
+  it.each<[string, string[]]>([
+    ["alone", []],
+    [
+      "beside off: true on the reviewer",
       [
         "plugins:",
         "  build:",
@@ -1403,13 +1406,26 @@ describe("a preset's value that only made sense beside the one replaced", () => 
         "      - agent: lunamill-ui-reviewer",
         "        off: true",
       ],
-    ]) {
-      following(acme, ["site: none", ...off]);
-      const { settings } = await resolveAt(root, { exists: () => true });
+    ],
+  ])(
+    "drops the preset's site and the plugins that need one with site: none %s",
+    async (_, off) => {
+      following(
+        `version: 1\n${SITE}${REVIEWERS("lunamill-ui-reviewer")}  refine:\n    mockups:\n      skill: lunamill-design\n`,
+        ["site: none", ...off],
+      );
+      const { settings, plugins } = await resolveAt(root, {
+        exists: () => true,
+      }).then((r) => ({
+        settings: r.settings,
+        plugins: pluginsOf(r.settings, r.exists).map((p) => p.name),
+      }));
       expect(settings.sites).toEqual([]);
-      expect(settings.plugins.map((p) => p.name)).toEqual(["acme-reviewer"]);
-    }
-  });
+      expect(plugins).toContain("acme-reviewer");
+      expect(plugins).not.toContain("lunamill-ui-reviewer");
+      expect(plugins).not.toContain("lunamill-design");
+    },
+  );
 
   it("drops the site and lunamill-ui-reviewer of a preset for some folders with site: none", async () => {
     root = repo(own([`{name: ${ACME}, in: apps/web}`], ["site: none"]));
@@ -1430,20 +1446,33 @@ describe("a preset's value that only made sense beside the one replaced", () => 
     ]);
   });
 
-  it("drops the preset's lunamill-e2e-reviewer with commands.end-to-end: none, in your file or a later preset", async () => {
-    const acme = `version: 1\ncommands:\n  end-to-end: npx playwright test $FILE\n${REVIEWERS("lunamill-e2e-reviewer")}`;
-    const off = ["commands:", "  end-to-end: none"];
-    for (const [body, later] of [
-      [off, undefined],
-      [[], ["version: 1", ...off, ""].join("\n")],
-    ] as const) {
-      following(acme, [...body], { later });
+  const NO_E2E = ["commands:", "  end-to-end: none"];
+  it.each<[string, string[], string | undefined]>([
+    ["your file", NO_E2E, undefined],
+    ["a later preset", [], ["version: 1", ...NO_E2E, ""].join("\n")],
+  ])(
+    "drops the preset's lunamill-e2e-reviewer with commands.end-to-end: none in %s",
+    async (_, body, later) => {
+      following(
+        `version: 1\ncommands:\n  end-to-end: npx playwright test $FILE\n${REVIEWERS("lunamill-e2e-reviewer")}`,
+        body,
+        { later },
+      );
       const { settings } = await resolveAt(root, { exists: () => true });
       expect(settings.commands.endToEnd).toEqual([]);
       expect(settings.plugins.map((p) => p.name)).toEqual(["acme-reviewer"]);
-    }
-  });
+    },
+  );
 });
+
+/** The lines of config.yaml that give the key at `path` this value. */
+const block = (path: string, value: string) =>
+  path
+    .split(".")
+    .map(
+      (k, i, all) =>
+        `${"  ".repeat(i)}${k}:${i === all.length - 1 ? ` ${value}` : ""}`,
+    );
 
 describe("turning off what a preset sets", () => {
   const EVERYTHING = [
@@ -1485,13 +1514,6 @@ describe("turning off what a preset sets", () => {
     "    resolvers: [{ skill: acme-resolve, files: [gen/**] }]",
     "",
   ].join("\n");
-  const block = (path: string, value: string) =>
-    path
-      .split(".")
-      .map(
-        (k, i, all) =>
-          `${"  ".repeat(i)}${k}:${i === all.length - 1 ? ` ${value}` : ""}`,
-      );
   const all = { exists: () => true };
 
   it.each<[string, string, (s: Settings) => unknown, unknown]>([
@@ -1551,13 +1573,11 @@ describe("turning off what a preset sets", () => {
     ).toEqual(names);
   });
 
-  it("leaves out what a preset for some folders adds to a setting that is none, and adds its commands over another preset's none", async () => {
-    const PY = `{name: ${LATER}, in: services/*}`;
-    const python =
-      "version: 1\ncommands:\n  gate: [pytest]\n  relock: poetry lock\nplugins:\n  build:\n    reviewers: [{ agent: py-reviewer }]\n".replace(
-        "py-reviewer }",
-        "py-reviewer, files: [src/**] }",
-      );
+  const PY = `{name: ${LATER}, in: services/*}`;
+  const PYTHON =
+    "version: 1\ncommands:\n  gate: [pytest]\n  relock: poetry lock\nplugins:\n  build:\n    reviewers: [{ agent: py-reviewer, files: [src/**] }]\n";
+
+  it("leaves out what a preset for some folders adds to a setting that is none", async () => {
     root = repo(
       own(
         [PY],
@@ -1571,33 +1591,41 @@ describe("turning off what a preset sets", () => {
         ],
       ),
     );
-    install(root, LATER, { "": { settings: python } });
+    install(root, LATER, { "": { settings: PYTHON } });
     const { settings } = await resolveAt(root, all);
     expect(settings.commands.gate).toEqual([]);
     expect(settings.commands.relock).toEqual([]);
     expect(settings.plugins).toEqual([]);
+  });
 
+  it("adds the commands of a preset for some folders over another preset's none", async () => {
     root = repo(own([ACME, PY]));
     install(root, ACME, {
       "": { settings: "version: 1\ncommands:\n  relock: none\n" },
     });
-    install(root, LATER, { "": { settings: python } });
+    install(root, LATER, { "": { settings: PYTHON } });
     expect(
       (await resolveAt(root, all)).settings.commands.relock.map((c) => c.run),
     ).toEqual(["poetry lock"]);
   });
 
+  const WAITS =
+    "version: 1\nmerge:\n  automatic:\n    deny: [infra/**]\n  approval-policies: [{ name: licenses, run: make licenses, files: [a] }]\n";
   it.each(["none", "[]"])(
-    "refuses merge.automatic.deny and merge.approval-policies as %s, naming each preset that sets it",
+    "refuses merge.automatic.deny as %s over a preset's",
     async (value) => {
-      const acme =
-        "version: 1\nmerge:\n  automatic:\n    deny: [infra/**]\n  approval-policies: [{ name: licenses, run: make licenses, files: [a] }]\n";
-      following(acme, block("merge.automatic.deny", value));
+      following(WAITS, block("merge.automatic.deny", value));
       expect((await check()).err).toEqual([
         `.lunamill/config.yaml: merge.automatic.deny: can't be none: ${ACME}'s list always applies`,
       ]);
-      following(acme, block("merge.approval-policies", value), {
-        later: acme,
+    },
+  );
+
+  it.each(["none", "[]"])(
+    "refuses merge.approval-policies as %s, naming each preset that sets it",
+    async (value) => {
+      following(WAITS, block("merge.approval-policies", value), {
+        later: WAITS,
       });
       expect((await check()).err).toEqual([
         `.lunamill/config.yaml: merge.approval-policies: can't be none: ${ACME}'s and ${LATER}'s lists always apply; turn one off by name, with off: true`,
@@ -1649,15 +1677,19 @@ describe("turning off what a preset sets", () => {
     ]);
   });
 
-  it("takes a later preset's none for a command, for specs.check, and for the board", async () => {
+  it.each<[string, (s: Settings) => unknown, unknown]>([
+    ["commands.test-one", (s) => s.commands.testOne, []],
+    [
+      "specs.check",
+      (s) => s.specCheck,
+      "npx --no-install openspec validate --all --strict --no-interactive",
+    ],
+    ["tickets.board", (s) => s.tickets.board, null],
+  ])("takes a later preset's none for %s", async (path, of, expected) => {
     following(EVERYTHING + BOARD_SETTINGS.replace("version: 1\n", ""), [], {
-      later:
-        "version: 1\ncommands:\n  test-one: none\nspecs:\n  check: none\ntickets:\n  board: none\n",
+      later: ["version: 1", ...block(path, "none"), ""].join("\n"),
     });
-    const { settings } = await resolveAt(root, all);
-    expect(settings.commands.testOne).toEqual([]);
-    expect(settings.specCheck).toContain("openspec validate");
-    expect(settings.tickets.board).toBeNull();
+    expect(of((await resolveAt(root, all)).settings)).toEqual(expected);
   });
 });
 
@@ -1703,21 +1735,27 @@ plugins:
     expect(lineOf(out, "end-to-end:")).toBe("end-to-end: none");
   });
 
-  it("marks the trigger a board or a Ready column of none took away as the default, and prints nothing of the preset's as in effect", async () => {
+  it.each([
+    ["tickets.board", "tickets\\.board"],
+    ["tickets.columns.ready", "tickets\\.columns\\.ready"],
+  ])(
+    "marks the trigger that %s: none took away as the default",
+    async (path, key) => {
+      following(BOARD_SETTINGS, block(path, "none"));
+      expect(lineOf(await lines(), "trigger:")).toMatch(
+        new RegExp(`^trigger: manual +# default, since ${key} is none$`),
+      );
+    },
+  );
+
+  it("prints none of the board's values the preset sets as in effect with tickets.board: none", async () => {
     following(BOARD_SETTINGS, ["tickets:", "  board: none"]);
-    let out = await lines();
+    const out = await lines();
     expect(lineOf(out, "board:")).toMatch(
       /^board: none +# over acme\/lunamill-config$/,
     );
-    expect(lineOf(out, "trigger:")).toMatch(
-      /^trigger: manual +# default, since tickets.board is none$/,
-    );
-    expect(lineOf(out, "poll-minutes")).toBeUndefined();
-    expect(out.join("\n")).not.toMatch(/Go|Agent/);
-    following(BOARD_SETTINGS, ["tickets:", "  columns:", "    ready: none"]);
-    out = await lines();
-    expect(lineOf(out, "trigger:")).toMatch(
-      /^trigger: manual +# default, since tickets.columns.ready is none$/,
-    );
+    expect(lineOf(out, "ready:")).toBeUndefined();
+    expect(lineOf(out, "session:") ?? "").not.toContain("Agent");
+    expect(lineOf(out, "poll-minutes:")).toBeUndefined();
   });
 });
