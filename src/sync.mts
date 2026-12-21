@@ -279,12 +279,14 @@ type ClaudeSettings = {
 /** What a hook prints where lunamill is not installed on the machine. */
 export const NOT_INSTALLED = `lunamill is not installed on this machine. Install it once: ${INSTALL_COMMAND}`;
 
-/** The hook entries: one per event, and a second before a tool runs, the
+/** The hook entries: one per event, and two more before a tool runs: the
  * guard on the credentials file for the tools that read, search, and list
- * files. With no `launcher` they run the machine's `lunamill`. Where it is
- * missing, the two guards block the call, since exit 2 is what stops a
- * tool, the session-start hook says so on stdout, which a session shows,
- * and the rest do nothing. */
+ * files, and the one that ties an agent to its ticket for the tool that
+ * starts an agent, which Claude Code before 2.1.63 calls Task. With no
+ * `launcher` they run the machine's `lunamill`. Where it is missing, the
+ * three guards block the call, since exit 2 is what stops a tool, the
+ * session-start hook says so on stdout, which a session shows, and the rest
+ * do nothing. */
 export function factoryHooks(launcher: string | null): [string, HookGroup][] {
   const factory = launcher
     ? `node "$CLAUDE_PROJECT_DIR"/${launcher}`
@@ -295,9 +297,11 @@ export function factoryHooks(launcher: string | null): [string, HookGroup][] {
   const run = (args: string) => `${factory} ${args}`;
   const installed = unless(`{ ${say} >&2; exit 2; }`);
   const guard = (args: string) => `${installed}${factory} ${args}`;
-  // It runs before every file read, search, and listing, so the shell
-  // starts lunamill only for an input that holds the file's path.
-  const named = `input=$(cat); case "$input" in *lunamill/credentials*) ;; *) exit 0 ;; esac; printf '%s' "$input" | `;
+  // These run before every file read, search, and listing, and before every
+  // agent, so the shell starts lunamill only for an input that holds what
+  // the guard looks for.
+  const holding = (text: string) =>
+    `input=$(cat); case "$input" in *${text}*) ;; *) exit 0 ;; esac; printf '%s' "$input" | `;
   return [
     [
       "SessionStart",
@@ -332,7 +336,22 @@ export function factoryHooks(launcher: string | null): [string, HookGroup][] {
         hooks: [
           {
             type: "command",
-            command: `${installed}${named}${run("guard credentials")}`,
+            command: `${installed}${holding("lunamill/credentials")}${run("guard credentials")}`,
+            timeout: 30,
+          },
+        ],
+      },
+    ],
+    [
+      "PreToolUse",
+      {
+        matcher: "Agent|Task",
+        hooks: [
+          {
+            type: "command",
+            // The reader's name, the readiness check's, and the line that
+            // ties an agent all start with it.
+            command: `${installed}${holding("lunamill-ticket")}${run("guard agent")}`,
             timeout: 30,
           },
         ],
@@ -479,12 +498,25 @@ function othersHooks(settings: ClaudeSettings): Record<string, HookGroup[]> {
   return hooks;
 }
 
-/** Whether every event of the five has Lunamill's entry. */
+/** Whether each of Lunamill's entries is there, by its event, its matcher,
+ * and its command, all of one launcher. */
 export function hasFactoryHooks(text: string | null): boolean {
   if (!text) return false;
   const hooks = (JSON.parse(text) as ClaudeSettings).hooks ?? {};
-  return factoryHooks(LAUNCHER).every(([event]) =>
-    (hooks[event] ?? []).some((g) => g.hooks.some(isFactory)),
+  // The launcher a workspace holds is in the package's own folder.
+  const path = /"\$CLAUDE_PROJECT_DIR"\/(\S+)/.exec(
+    Object.values(hooks)
+      .flatMap((groups) => groups.flatMap((g) => g.hooks))
+      .find(isFactory)?.command ?? "",
+  )?.[1];
+  return [null, path ?? LAUNCHER].some((launcher) =>
+    factoryHooks(launcher).every(([event, group]) =>
+      (hooks[event] ?? []).some(
+        (g) =>
+          g.matcher === group.matcher &&
+          g.hooks.some((h) => h.command === group.hooks[0]!.command),
+      ),
+    ),
   );
 }
 

@@ -7,7 +7,8 @@
 //   lunamill ticket still-live N
 //   lunamill ticket stop N "one-line reason"
 //   lunamill ticket end N
-//   lunamill ticket refining|waiting N
+//   lunamill ticket refining N...
+//   lunamill ticket waiting N
 //   lunamill ticket refined N [--check] [--before-file FILE]
 //   lunamill ticket ready N
 //   lunamill ticket cost N
@@ -26,6 +27,7 @@
 //   lunamill ticket blockers N
 //   lunamill ticket block N --by M
 //   lunamill ticket unblock N --by M
+//   lunamill ticket next COUNT   # what to refine next, from Backlog
 //   lunamill ticket supports GROUP
 //
 // The cost clock: `claim` and `refining` start the session's clock on N.
@@ -36,6 +38,10 @@
 // N; `lunamill pr cost` posts to a pull request. The clock is keyed by
 // CLAUDE_CODE_SESSION_ID, the ID the
 // hooks receive and the transcript's file name.
+//
+// `refining` with several keys starts the clock on a batch: on no ticket,
+// with each ticket's own spend coming from the agents that work for it
+// (`lib/work-agents.mts`).
 //
 // `refined` posts its marker only on a ticket whose body a build can read
 // (`lib/refined-check.mts`): otherwise it prints one line for each part that
@@ -67,10 +73,15 @@ import type { Runner } from "./runner/types.mts";
 import { loadSettings, targetOf, type Settings } from "./config.mts";
 import {
   AGENT_MARK,
+  cardOf,
+  derive,
   entryFor,
+  isStale,
+  markedComments,
   sessionTotal,
   sameName,
   reviewingPulls,
+  toSnapshot,
   workState,
   type CommentKind,
   type Identity,
@@ -88,7 +99,7 @@ import {
   type Clock,
 } from "./lib/clock.mts";
 import type { Reach } from "./across.mts";
-import { homeOf, readList } from "./across.mts";
+import { acrossOf, homeOf, readList } from "./across.mts";
 import {
   builtHere,
   linkLines,
@@ -113,15 +124,20 @@ import {
   type Sessions,
   type Window,
 } from "./telemetry/session-send.mts";
-import type { CostNote, Measured } from "./lib/usage.mts";
+import type { CostNote, Measured, Share } from "./lib/usage.mts";
+import { nextLines, nextTickets } from "./lib/next-tickets.mts";
+import { agentsFor, noted } from "./lib/work-agents.mts";
 import { boardConfigOf, checkFields, type BoardConfig } from "./board.mts";
 import { refuseBareTags, refuseOverride } from "./guard-ticket-text.mts";
 import { openTickets } from "./tickets/index.mts";
 import {
   GROUPS,
+  KeyError,
   NotFoundError,
+  boardOf,
   compareKeys,
   need,
+  readAll,
   supports,
   type Entry,
   type Group,
@@ -186,11 +202,12 @@ export type Deps = {
     write: (session: string, clock: Clock) => void;
   };
   /** What the session spent from `since`, or since it started, up to
-   * `until`. */
+   * `until`, counting whose requests `share` says. */
   measure: (
     session: string,
     since: string | null,
     until: string | null,
+    share: Share,
   ) => Measured;
   /** The machine's record of each session, and the send of what it did. */
   sessions: Sessions;
@@ -241,6 +258,8 @@ export type Named = {
   issue: string | null;
   pr: number | null;
   stage: Stage | null;
+  /** The tickets a session refines at once, which the clock keeps. */
+  batch?: string[];
 };
 
 /** A cost note, and the window to close once it is posted, so a note that
@@ -254,6 +273,9 @@ export type TakenCost = {
   /** The line to print before the command's own, when the transcript is in
    * a form this Lunamill cannot read. */
   unreadable: ((command: string) => string) | null;
+  /** The note's line, printed after `posted` when the clock holds a batch
+   * and the note has a cost. */
+  printed: string | null;
 };
 
 const asStage = (stage: string | null | undefined): Stage | null =>
@@ -270,10 +292,15 @@ const windowOf = (clock: Clock, end: string): Window => ({
 
 /** The cost note for what this session spent since a command last started
  * or restarted its clock, whatever a session's end closed since. `on` is
- * where the note is posted, as written in prose. With `total`, the
- * session's total already recorded on the ticket, the note holds the new
- * total. */
-export function takeCost(on: string, d: CostDeps, total?: number): TakenCost {
+ * where the note is posted, as written in prose. With `of`, the note is
+ * `of.ticket`'s: it holds the new total, from `of.total`, the session's
+ * total already recorded there, with what the agents that work for the
+ * ticket spent. */
+export function takeCost(
+  on: string,
+  d: CostDeps,
+  of?: { ticket: string; total: number },
+): TakenCost {
   const session = d.env.CLAUDE_CODE_SESSION_ID ?? "";
   if (!session)
     return {
@@ -284,11 +311,25 @@ export function takeCost(on: string, d: CostDeps, total?: number): TakenCost {
       ),
       close: async () => {},
       unreadable: null,
+      printed: null,
     };
   const clock = d.clock.read(session);
   const until = d.now().toISOString();
-  const measured = measure(d, session, clock ? costStart(clock) : null, until);
-  const note = costNote(measured, on, session, total);
+  const agents = d.sessions.agents.read(session);
+  const working = of ? agentsFor(agents, of.ticket) : [];
+  const measured = measure(d, session, clock ? costStart(clock) : null, until, {
+    tied: new Set(Object.keys(agents)),
+    agents: new Map(working.map((run) => [run, agents[run]!.costFrom])),
+    // With the clock on no ticket, the time since it started is no
+    // ticket's.
+    timed: !(
+      of &&
+      clock?.issue === null &&
+      (clock.batch !== undefined || working.length > 0)
+    ),
+  });
+  const note = costNote(measured, on, session, of?.total);
+  const printed = clock?.batch && note.marker ? note.text : null;
   if (!measured.ok && measured.unreadable) {
     const { version } = measured.unreadable;
     // The clock stays, so the same window is measured once Lunamill reads
@@ -298,6 +339,7 @@ export function takeCost(on: string, d: CostDeps, total?: number): TakenCost {
       close: async () => {},
       unreadable: (command) =>
         `? No cost posted: this Lunamill can't read ${claudeCode(version)} transcript. Update Lunamill, then run ${command}.`,
+      printed: null,
     };
   }
   return {
@@ -305,6 +347,11 @@ export function takeCost(on: string, d: CostDeps, total?: number): TakenCost {
     close: async (repo, name) => {
       const closed: Window[] = [];
       await d.sessions.locked(session, () => {
+        if (of && measured.ok && working.length > 0)
+          d.sessions.agents.write(
+            session,
+            noted(d.sessions.agents.read(session), of.ticket, until),
+          );
         const now = d.clock.read(session);
         // Another closer restarted it at or after this end: nothing to
         // close, and the next note still measures from this one.
@@ -323,6 +370,11 @@ export function takeCost(on: string, d: CostDeps, total?: number): TakenCost {
           stage: named.stage,
           repo,
         });
+        closed.push(
+          ...d.sessions
+            .closeAgents(session, until)
+            .map((window) => ({ ...window, repo })),
+        );
         d.clock.write(session, {
           ...named,
           start: until,
@@ -332,6 +384,7 @@ export function takeCost(on: string, d: CostDeps, total?: number): TakenCost {
       if (closed.length > 0) await d.sessions.send(session, repo, closed);
     },
     unreadable: null,
+    printed,
   };
 }
 
@@ -354,18 +407,19 @@ async function telemetry(
 }
 
 /** Closes the session's window on ticket `issue` once its cost note is
- * posted, or prints why there was no cost. */
+ * posted. A clock that holds a batch keeps it, and its window names no
+ * ticket. */
 async function closeOn(
   d: Ctx,
   issue: Key,
   taken: TakenCost,
   stage: (clock: Clock | null) => Stage | null,
 ): Promise<void> {
-  await taken.close(d.repository, (clock) => ({
-    issue,
-    pr: null,
-    stage: stage(clock),
-  }));
+  await taken.close(d.repository, (clock) =>
+    clock?.batch
+      ? { issue: null, pr: null, stage: "refine", batch: clock.batch }
+      : { issue, pr: null, stage: stage(clock) },
+  );
 }
 
 /** The line a cost-note command prints first when it posted no cost. */
@@ -380,7 +434,7 @@ async function ticketCost(issue: Key, d: Ctx): Promise<TakenCost> {
   const total = session
     ? sessionTotal(await d.tickets.record.read(issue), session)
     : 0;
-  return takeCost(d.tickets.ref(issue), d, total);
+  return takeCost(d.tickets.ref(issue), d, { ticket: issue, total });
 }
 
 function measure(
@@ -388,9 +442,10 @@ function measure(
   session: string,
   since: string | null,
   until: string | null,
+  share: Share,
 ): Measured {
   try {
-    return d.measure(session, since, until);
+    return d.measure(session, since, until, share);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     return {
@@ -400,12 +455,12 @@ function measure(
   }
 }
 
-/** Starts the session's clock on `issue` for `stage`. A running clock's
- * window closes and is sent, just before the skill that started this
- * stage when `opener` finds one, and now otherwise; with no clock, the
- * clock starts when Lunamill first saw the session, so the work before
- * this counts toward it. */
-async function startClock(issue: Key, d: Ctx, stage: Stage) {
+/** Starts the session's clock on `on`, a ticket or a batch of several, for
+ * `stage`. A running clock's window closes and is sent, just before the
+ * skill that started this stage when `opener` finds one, and now otherwise;
+ * with no clock, the clock starts when Lunamill first saw the session, so
+ * the work before this counts toward it. */
+async function startClock(on: Key | Key[], d: Ctx, stage: Stage) {
   const session = d.env.CLAUDE_CODE_SESSION_ID ?? "";
   if (!session) return;
   const now = d.now().toISOString();
@@ -421,8 +476,14 @@ async function startClock(issue: Key, d: Ctx, stage: Stage) {
         ...windowOf(clock, edge),
         repo: clock.pr != null ? clock.prRepo : d.repository,
       });
+    if (closed.length > 0)
+      closed.push(
+        ...d.sessions
+          .closeAgents(session, edge)
+          .map((window) => ({ ...window, repo: d.repository })),
+      );
     d.clock.write(session, {
-      issue,
+      ...(Array.isArray(on) ? { issue: null, batch: on } : { issue: on }),
       pr: null,
       stage,
       start: clock ? edge : d.sessions.firstSeen(session, d.repository),
@@ -781,6 +842,7 @@ const READS_AND_WRITES = new Set([
   "blockers",
   "block",
   "unblock",
+  "next",
   "supports",
 ]);
 
@@ -1004,6 +1066,13 @@ async function ticketCommand(
       d.out(await branchOf(ticket.key, d));
       return 0;
     }
+    case "next": {
+      const count = /^[1-9]\d*$/.test(args[0] ?? "") ? Number(args[0]) : 0;
+      if (count === 0 || args.length > 1) throw new Error(USAGE);
+      const found = await next(count, d);
+      found.lines.forEach(d.out);
+      return found.code;
+    }
     case "blockers": {
       const list = await need(t, "blockers").list(keyed());
       for (const b of list) d.out(`${t.ref(b.key)} ${b.state}`);
@@ -1026,7 +1095,126 @@ async function ticketCommand(
   }
 }
 
-/** The steps after the reads and writes, each on one ticket. */
+/** The next `count` tickets to refine, read as `lunamill status` reads
+ * them. */
+async function next(count: number, d: Ctx) {
+  const settings = await d.settings();
+  const [tickets, pulls] = await Promise.all([
+    readAll(d.tickets, {
+      board: d.board !== null,
+      label: d.labels.tickets.lunamill,
+    }),
+    d.openPulls(d.repository, d.codeHost),
+  ]);
+  const { across } = await acrossOf(tickets, {
+    tickets: d.tickets,
+    repository: d.repository,
+    reach: d.hostOf,
+    inField: settings.tickets.ticketFields.repositories !== null,
+    now: d.now(),
+  });
+  const { columns } = d.config;
+  const found = await nextTickets(
+    toSnapshot(
+      tickets,
+      linkPulls(pulls, d.tickets, d.own),
+      d.now(),
+      [],
+      columns,
+      across,
+    ),
+    boardOf(tickets),
+    count,
+    { columns, openBlockers: (key) => openBlockers(d, key) },
+  );
+  return nextLines(found, count, (key) => d.tickets.ref(key));
+}
+
+/** Why a session can't refine the ticket beside others, or null. */
+async function passedOver(
+  typed: string,
+  who: Identity,
+  d: Ctx,
+): Promise<{ key: Key } | { ref: string; why: string }> {
+  let ticket: Ticket;
+  try {
+    ticket = await d.tickets.read(d.tickets.key(typed));
+  } catch (error) {
+    if (error instanceof KeyError) return { ref: typed, why: NO_TICKET };
+    if (error instanceof NotFoundError)
+      return { ref: d.tickets.ref(d.tickets.key(typed)), why: NO_TICKET };
+    throw error;
+  }
+  const ref = d.tickets.ref(ticket.key);
+  if (ticket.finishedAt !== null) return { ref, why: "closed" };
+  const marker = markedComments(ticket.record).at(-1)?.marker;
+  if (
+    marker?.kind === "refining" &&
+    !(marker.where === who.where && marker.id === who.id) &&
+    !(await stale(ticket, d))
+  )
+    return {
+      ref,
+      why: `being refined in another session, ${marker.where} ${marker.id}`,
+    };
+  return { key: ticket.key };
+}
+
+const NO_TICKET = "no such ticket";
+
+/** Whether `lunamill status` marks the ticket stale. */
+async function stale(ticket: Ticket, d: Ctx): Promise<boolean> {
+  const { columns } = d.config;
+  const board = d.board === null ? null : await d.tickets.board?.read();
+  const pulls = await d.openPulls(d.repository, d.codeHost);
+  return isStale(
+    derive(
+      ticket,
+      board ? cardOf(board, ticket.key, columns) : null,
+      linkPulls(pulls, d.tickets, d.own),
+      columns,
+    ),
+    d.now(),
+  );
+}
+
+/** Marks a ticket as being refined by this session. */
+async function markRefining(issue: Key, who: Identity, d: Ctx) {
+  await adoptNamed(d, issue);
+  await post(d, issue, { kind: "refining", who });
+}
+
+/** `refining` with several keys: marks each that can join, says why another
+ * can't, and starts the clock on those that joined. Returns them. */
+async function refineSeveral(
+  typed: string[],
+  who: Identity,
+  d: Ctx,
+): Promise<Key[]> {
+  // By its key, so a ticket typed two ways is one.
+  const read = new Map<string, Awaited<ReturnType<typeof passedOver>>>();
+  for (const word of typed) {
+    const one = await passedOver(word, who, d);
+    read.set("key" in one ? one.key : one.ref, one);
+  }
+  const joined: Key[] = [];
+  for (const one of read.values()) {
+    if ("why" in one) d.out(`${one.ref}  not refining: ${one.why}`);
+    else {
+      await markRefining(one.key, who, d);
+      d.out(`${d.tickets.ref(one.key)}  refining`);
+      joined.push(one.key);
+    }
+  }
+  if (joined.length === 0) return joined;
+  await startClock(joined.length === 1 ? joined[0]! : joined, d, "refine");
+  for (const key of joined)
+    await telemetry(d, key, { to: "refining", stage: "refine" });
+  return joined;
+}
+
+/** The steps after the reads and writes, each on one ticket but `refining`,
+ * which takes several. */
 const STEPS = new Set([
   "claim",
   "still-live",
@@ -1040,7 +1228,7 @@ const STEPS = new Set([
 ]);
 
 const USAGE =
-  "Usage: lunamill ticket claim|still-live|stop|end|refining|waiting|refined|ready|cost|adopt|view|answers|list|edit|comment|open|label|link|branch|repositories|blockers|block|unblock|supports ...";
+  "Usage: lunamill ticket claim|still-live|stop|end|refining|waiting|refined|ready|cost|adopt|view|answers|list|edit|comment|open|label|link|branch|repositories|blockers|block|unblock|next|supports ...";
 
 /** The commands that record something on a ticket, after each of which
  * the board sync runs, since no ticket system tells the code host. */
@@ -1058,7 +1246,8 @@ const RECORDING = new Set([
 ]);
 
 export async function main(argv: string[], deps: Deps): Promise<number> {
-  const code = await command(argv, deps);
+  const joined: Key[] = [];
+  const code = await command(argv, deps, joined);
   const recorded =
     RECORDING.has(argv[0] ?? "") ||
     (argv[0] === "repositories" && argv.length > 2);
@@ -1070,7 +1259,10 @@ export async function main(argv: string[], deps: Deps): Promise<number> {
       return code;
     const { repository, board } = targetOf(settings, deps.env);
     const { tickets } = await deps.open(settings, { repository, board });
-    await deps.startSync(syncedIn(argv, tickets, repository), settings);
+    const synced = joined.length
+      ? joined.map((key) => homeOf(tickets, key, repository))
+      : [syncedIn(argv, tickets, repository)];
+    for (const where of new Set(synced)) await deps.startSync(where, settings);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     deps.out(
@@ -1092,7 +1284,13 @@ function syncedIn(
   return homeOf(tickets, tickets.key(key), repository);
 }
 
-async function command(argv: string[], deps: Deps): Promise<number> {
+/** Runs one command. `joined` gets the tickets `refining` started, given
+ * several. */
+async function command(
+  argv: string[],
+  deps: Deps,
+  joined: Key[],
+): Promise<number> {
   const [command, first, ...rest] = argv;
   try {
     // `supports` answers before anything is read: it names the groups.
@@ -1131,8 +1329,15 @@ async function command(argv: string[], deps: Deps): Promise<number> {
       d,
     );
     if (handled !== null) return handled;
+    const identity = () =>
+      sessionIdentity(d.env, d.runner(repository, settings.cloud.runner));
     if (!STEPS.has(command ?? "") || !first || first.startsWith("--"))
       throw new Error(USAGE);
+    if (command === "refining" && rest.length > 0) {
+      if (rest.some((word) => word.startsWith("--"))) throw new Error(USAGE);
+      joined.push(...(await refineSeveral([first, ...rest], identity(), d)));
+      return joined.length > 0 ? 0 : 1;
+    }
     const issue = d.tickets.key(first);
 
     if (command === "still-live") {
@@ -1140,10 +1345,8 @@ async function command(argv: string[], deps: Deps): Promise<number> {
       d.out(live ? "live" : "not live");
       return live ? 0 : 3;
     }
-    const who = sessionIdentity(
-      d.env,
-      d.runner(repository, settings.cloud.runner),
-    );
+    const who = identity();
+    let printed: string | null = null;
     switch (command) {
       case "claim": {
         const claimed = await claim(issue, who, d);
@@ -1199,8 +1402,7 @@ async function command(argv: string[], deps: Deps): Promise<number> {
           await telemetry(d, issue, { to: "ready", stage: "refine" });
         return 0;
       case "refining":
-        await adoptNamed(d, issue);
-        await post(d, issue, { kind: "refining", who });
+        await markRefining(issue, who, d);
         await startClock(issue, d, "refine");
         await telemetry(d, issue, { to: "refining", stage: "refine" });
         break;
@@ -1213,6 +1415,7 @@ async function command(argv: string[], deps: Deps): Promise<number> {
           });
           await closeOn(d, issue, taken, () => "refine");
           await telemetry(d, issue, { to: "waiting", stage: "refine" });
+          printed = taken.printed;
           sayUnreadable(d, taken, issue);
         }
         break;
@@ -1226,6 +1429,7 @@ async function command(argv: string[], deps: Deps): Promise<number> {
             cost: taken.note,
           });
           await closeOn(d, issue, taken, (clock) => asStage(clock?.stage));
+          printed = taken.printed;
           sayUnreadable(d, taken, issue);
         }
         break;
@@ -1266,6 +1470,7 @@ async function command(argv: string[], deps: Deps): Promise<number> {
           });
           await closeOn(d, issue, taken, () => "refine");
           await telemetry(d, issue, { to: "refined", stage: "refine" });
+          printed = taken.printed;
           sayUnreadable(d, taken, issue);
         }
         break;
@@ -1274,6 +1479,7 @@ async function command(argv: string[], deps: Deps): Promise<number> {
         throw new Error(USAGE);
     }
     d.out("posted");
+    if (printed) d.out(printed);
     return 0;
   } catch (error) {
     if (error instanceof Refused) {
@@ -1350,8 +1556,8 @@ export function ticketDeps(): Deps {
     readFile: (path) => readFileSync(path, "utf8"),
     now: () => new Date(),
     clock: { read: readClock, write: writeClock },
-    measure: (session, since, until) =>
-      measureSession(projectsDir(process.env), session, since, until),
+    measure: (session, since, until, share) =>
+      measureSession(projectsDir(process.env), session, since, until, share),
     sessions: machineSessions(process.env),
     claimStore: {
       read: (issue) => {

@@ -163,6 +163,16 @@ function tokens(command: string): Token[] {
   );
 }
 
+/** Each command of a shell line, as its words. */
+export function commandsOf(line: string): string[][] {
+  const commands: string[][] = [[]];
+  for (const t of tokens(line)) {
+    if ("op" in t) commands.push([]);
+    else commands[commands.length - 1].push(t.word);
+  }
+  return commands;
+}
+
 /** The text each `gh issue create|edit|comment` in the command posts, from
  * `--body`/`-b` or from the file `--body-file`/`-F` names, which `read`
  * returns, or null when it cannot, and the `body` field each `gh api` call
@@ -171,13 +181,8 @@ export function issueBodies(
   command: string,
   read: (path: string) => string | null,
 ): string[] {
-  const commands: string[][] = [[]];
-  for (const t of tokens(command)) {
-    if ("op" in t) commands.push([]);
-    else commands[commands.length - 1].push(t.word);
-  }
   const bodies: string[] = [];
-  for (const words of commands) {
+  for (const words of commandsOf(command)) {
     if (words[0] === "gh" && words[1] === "api") {
       const body = apiBody(words.slice(2), read);
       if (body !== null) bodies.push(body);

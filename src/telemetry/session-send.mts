@@ -20,6 +20,16 @@ import {
 } from "../lib/clock.mts";
 import { requestPrice, type Tokens } from "../lib/pricing.mts";
 import {
+  agentsPath,
+  closedAt,
+  readAgents,
+  readAgentsAt,
+  writeAgents,
+  writeAgentsAt,
+  type WorkAgents,
+} from "../lib/work-agents.mts";
+import {
+  agentRunOf,
   opener,
   runsIn,
   type Plugin,
@@ -66,6 +76,8 @@ export type Window = {
   stage: Stage | null;
   /** The repository it is sent under; the session record's when left out. */
   repo?: string | null;
+  /** The agent that worked it, by its run, when it is an agent's own. */
+  agent?: string;
 };
 
 const HOUR = 60 * 60_000;
@@ -171,12 +183,16 @@ export function workEvent(
 ): Emitted<"session.work"> | null {
   const start = later(w.start, o.firstSeen);
   if (Date.parse(w.end) <= Date.parse(start)) return null;
+  const session =
+    w.agent === undefined
+      ? o.session
+      : o.ids.agentSessionId(o.session, w.agent);
   return {
-    id: o.ids.workId(o.session, start),
+    id: o.ids.workId(session, start),
     at: new Date(w.end).toISOString(),
     type: "session.work",
     repo: w.repo ?? o.repo,
-    session: o.session,
+    session,
     ticket: w.pr === null ? w.ticket : null,
     pr: w.pr,
     stage: w.stage,
@@ -197,6 +213,9 @@ export function sessionEvents(
     final: boolean;
     where: Omit<Where, "final">;
     ids: Ids;
+    /** The runs of the agents that work for a ticket of their own, each sent
+     * as a session of its own. */
+    tied?: ReadonlySet<string>;
     /** Why the runs could not be read, kept for `telemetry status`. */
     failed?: (error: unknown) => void;
   },
@@ -209,12 +228,17 @@ export function sessionEvents(
     pr: null,
     stage: null,
   };
+  const sessionOf = (agent: string | null | undefined) =>
+    agent != null && o.tied?.has(agent)
+      ? o.ids.agentSessionId(o.session, agent)
+      : o.session;
   const events: Emitted[] = [];
   for (const r of requestsOf(files)) {
     if (Date.parse(r.at) < from || !(o.final || r.followed)) continue;
     const usd = requestUsd(r.model, r.tokens);
     events.push({
       ...place,
+      session: sessionOf(r.agent),
       id: o.ids.requestId(r.ids),
       at: r.at,
       type: "session.request",
@@ -226,23 +250,39 @@ export function sessionEvents(
       },
     });
   }
-  for (const [a, b] of stretchesIn(files.map((f) => f.text))) {
-    if (b < from) continue;
-    const start = new Date(Math.max(a, from)).toISOString();
-    const at = new Date(b).toISOString();
-    if (b <= Date.parse(start)) continue;
-    events.push({
-      ...place,
-      id: o.ids.workingId(o.session, start, at),
-      at,
-      type: "session.working",
-      data: { start },
-    });
+  const texts = new Map<string, string[]>();
+  for (const f of files) {
+    const session = sessionOf(agentRunOf(f));
+    texts.set(session, [...(texts.get(session) ?? []), f.text]);
   }
+  for (const [session, own] of texts)
+    for (const [a, b] of stretchesIn(own)) {
+      if (b < from) continue;
+      const start = new Date(Math.max(a, from)).toISOString();
+      const at = new Date(b).toISOString();
+      if (b <= Date.parse(start)) continue;
+      events.push({
+        ...place,
+        session,
+        id: o.ids.workingId(session, start, at),
+        at,
+        type: "session.working",
+        data: { start },
+      });
+    }
   try {
     for (const run of runsIn(files, { ...o.where, final: o.final })) {
       if (Date.parse(run.at) < from) continue;
-      events.push(...runEventsOf(run, place, o.ids));
+      events.push(
+        ...runEventsOf(
+          run,
+          {
+            ...place,
+            session: sessionOf(run.kind === "agent" ? run.run : run.readFrom),
+          },
+          o.ids,
+        ),
+      );
     }
   } catch (error) {
     o.failed?.(error);
@@ -304,6 +344,51 @@ export type SendDeps = Partial<EmitDeps> & {
   read?: (path: string) => string;
 };
 
+/** Names the sessions its agents are sent as in the session's record, so
+ * what the app takes of theirs is marked taken there. */
+function keepAgentSessions(
+  record: SessionRecord,
+  tied: string[],
+  env: Env,
+  ids: Ids,
+): void {
+  if (tied.length === 0) return;
+  const kept = readRecord(env, record.session);
+  if (!kept) return;
+  const all = new Set(kept.agentSessions);
+  const before = all.size;
+  for (const run of tied) all.add(ids.agentSessionId(record.session, run));
+  if (all.size > before) writeRecord(env, { ...kept, agentSessions: [...all] });
+}
+
+/** Closes the windows at `end` of the agents that work for a ticket, each
+ * where its transcript has an entry in it, and returns them. The caller
+ * holds the session's lock. */
+export function closeAgents(
+  store: { read: () => WorkAgents; write: (agents: WorkAgents) => void },
+  files: TranscriptFile[] | null,
+  end: string,
+): Window[] {
+  const agents = store.read();
+  if (!files || Object.keys(agents).length === 0) return [];
+  const byRun = new Map(files.map((f) => [agentRunOf(f), f.text]));
+  const { agents: after, closed } = closedAt(agents, end, (run, from, to) =>
+    timesIn(byRun.get(run) ?? "").some(
+      (t) => t > Date.parse(from) && t <= Date.parse(to),
+    ),
+  );
+  if (closed.length === 0) return [];
+  store.write(after);
+  return closed.map((run) => ({
+    start: agents[run]!.from,
+    end,
+    ticket: agents[run]!.ticket,
+    pr: null,
+    stage: "refine",
+    agent: run,
+  }));
+}
+
 /** Sends what the session's transcripts hold and the app has not taken,
  * with the windows just closed. Quiet with telemetry off or no key, before
  * it reads anything. Returns the `id` of each event it put in the queue. */
@@ -315,6 +400,10 @@ export async function sendSession(
   if (!recording(o.env)) return [];
   const ids = await (deps.load ?? loadTelemetry)();
   const files = filesOf(record, o.env, deps.read);
+  const tied = Object.keys(
+    readAgentsAt(agentsPath(record.clock, record.session)),
+  );
+  keepAgentSessions(record, tied, o.env, ids);
   const events: Emitted[] = files
     ? sessionEvents(files, {
         session: record.session,
@@ -323,6 +412,7 @@ export async function sendSession(
         final: o.final,
         where: whereFor(record.root, o.env),
         ids,
+        tied: new Set(tied),
         failed: (error) => notRecorded(error, o.env),
       })
     : [];
@@ -352,17 +442,18 @@ function newestWrite(record: SessionRecord, env: Env): number | null {
   return Number.isFinite(newest) ? newest : null;
 }
 
+/** The time of each entry in a transcript that has one. */
+const timesIn = (text: string): number[] =>
+  text.split("\n").flatMap((line) => {
+    const t = Date.parse(/"timestamp":"([^"]+)"/.exec(line)?.[1] ?? "");
+    return Number.isNaN(t) ? [] : [t];
+  });
+
 /** The time of the newest entry in the transcripts. */
 function lastEntry(files: TranscriptFile[]): string | null {
   let last = -Infinity;
   for (const f of files)
-    for (const line of f.text.split("\n")) {
-      const m = /"timestamp":"([^"]+)"/.exec(line);
-      if (m) {
-        const t = Date.parse(m[1]!);
-        if (t > last) last = t;
-      }
-    }
+    for (const t of timesIn(f.text)) if (t > last) last = t;
   return Number.isFinite(last) ? new Date(last).toISOString() : null;
 }
 
@@ -400,6 +491,17 @@ export async function endSession(
         start: last,
         costFrom: costStart(clock),
       } satisfies Clock);
+      const agents = agentsPath(record.clock, record.session);
+      windows.push(
+        ...closeAgents(
+          {
+            read: () => readAgentsAt(agents),
+            write: (after) => writeAgentsAt(agents, after),
+          },
+          files,
+          last,
+        ),
+      );
     },
     { waitMs: deps.waitMs ?? 0 },
   );
@@ -461,6 +563,15 @@ export type Sessions = {
     repo: string | null,
     windows: Window[],
   ) => Promise<void>;
+  /** Which ticket each of the session's agents works for. */
+  agents: {
+    read: (session: string) => WorkAgents;
+    write: (session: string, agents: WorkAgents) => void;
+  };
+  /** Closes the windows at `end` of the agents that work for a ticket, as
+   * `closeAgents` does. None with telemetry off, which reads no
+   * transcript. The caller holds the session's lock. */
+  closeAgents: (session: string, end: string) => Window[];
   /** The start of the skill that started a stage, as `opener` reads it from
    * the session's transcripts, or null, also when they cannot be read. */
   opener: (session: string, since: string) => string | null;
@@ -521,6 +632,23 @@ export function machineSessions(env: Env): Sessions {
         await sendSession(record, { env, windows, final: false });
       } catch (error) {
         notRecorded(error, env);
+      }
+    },
+    agents: { read: readAgents, write: writeAgents },
+    closeAgents: (session, end) => {
+      if (!recording(env)) return [];
+      try {
+        return closeAgents(
+          {
+            read: () => readAgents(session),
+            write: (after) => writeAgents(session, after),
+          },
+          readSession(projectsDir(env), session),
+          end,
+        );
+      } catch (error) {
+        notRecorded(error, env);
+        return [];
       }
     },
     opener: (session, since) => {

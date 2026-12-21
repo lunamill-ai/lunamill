@@ -37,6 +37,16 @@
             "timeout": 30
           }
         ]
+      },
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "input=$(cat); case \"$input\" in *lunamill-ticket*) ;; *) exit 0 ;; esac; printf '%s' \"$input\" | node \"$CLAUDE_PROJECT_DIR\"/bin/lunamill.js guard agent",
+            "timeout": 30
+          }
+        ]
       }
     ],
     "PermissionRequest": [

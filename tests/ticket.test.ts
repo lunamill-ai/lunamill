@@ -1,5 +1,11 @@
 import { memorySessions } from "./memory-sessions.ts";
-import { chmodSync, mkdtempSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +28,8 @@ import {
   type Tickets,
 } from "../src/tickets/types.mts";
 import { openTickets, withTicketFields } from "../src/tickets/index.mts";
+import { measureSession } from "../src/lib/usage.mts";
+import { newAgent } from "../src/lib/work-agents.mts";
 import { credentialsPath, writeCredential } from "../src/lib/credentials.mts";
 import { builtOf, TOOLS, type Registry } from "../src/tools.mts";
 import { FAKE_EMAIL, FAKE_TOKEN, REFUSED, withFakeTickets } from "./fake-tools";
@@ -1196,8 +1204,8 @@ describe("the cost clock", () => {
         read: (s) => clocks.get(s) ?? null,
         write: (s, c) => void clocks.set(s, c),
       },
-      measure: (...args) => {
-        measured.push(args);
+      measure: (...[session, since, until]) => {
+        measured.push([session, since, until]);
         return {
           ok: true,
           spend: { dollars: 1, priced: 1, unpriced: new Map() },
@@ -3160,5 +3168,374 @@ describe("starting the board sync", () => {
       "posted",
       "? the board updates at the nightly sync: couldn't start the board sync (HTTP 403: Resource not accessible by integration)",
     ]);
+  });
+});
+
+describe("lunamill ticket next", () => {
+  it("prints Backlog's next tickets by the board, without one that waits, one another column holds, or one Lunamill does not track", async () => {
+    const { d, out, memory, synced } = deps([
+      { number: 51, title: "Add a dark mode toggle" },
+      { number: 52, title: "Save a cart" },
+      { number: 53, title: "Email a receipt" },
+      { number: 54, comments: [marked(1, 1, "waiting")] },
+      { number: 55, labels: [] },
+      { number: 56, state: "closed" },
+    ]);
+    ["53", "52", "51"].forEach((key, rank) =>
+      memory.board.set(key, {
+        itemId: key,
+        key,
+        status: "Backlog",
+        updatedAt: null,
+        session: "",
+        runsIn: "",
+        rank,
+      }),
+    );
+    memory.blockers.set("52", ["53", "56"]);
+
+    expect(await main(["next", "5"], d)).toBe(0);
+    expect(out).toEqual([
+      "#53  Email a receipt",
+      "#51  Add a dark mode toggle",
+      "Passed over: #52 waits on #53",
+      "2 of 5: no other ticket in Backlog waits on nothing",
+    ]);
+    expect(synced).toEqual([]);
+  });
+
+  it("passes none over on a ticket system with no blockers", async () => {
+    const { d, out, memory } = deps([{ number: 51 }, { number: 52 }], {
+      groups: ["board"],
+    });
+    memory.blockers.set("51", ["52"]);
+
+    expect(await main(["next", "1"], d)).toBe(0);
+    expect(out).toEqual(["#51  Ticket 51"]);
+  });
+
+  it("exits 1 when Backlog has none", async () => {
+    const { d, out } = deps([{ number: 51, state: "closed" }]);
+
+    expect(await main(["next", "1"], d)).toBe(1);
+    expect(out).toEqual(["No ticket in Backlog waits on nothing"]);
+  });
+
+  it.each([[[]], [["0"]], [["2.5"]], [["five"]], [["-1"]], [["5", "6"]]])(
+    "prints the usage, and no ticket, for the count %j",
+    async (args) => {
+      quiet();
+      const { d, out } = deps();
+
+      expect(await main(["next", ...args], d)).toBe(1);
+      expect(out).toEqual([]);
+      expect(errors.join()).toMatch(/^Usage: lunamill ticket /);
+    },
+  );
+});
+
+describe("refining several tickets", () => {
+  const OTHER = "refining local 502d66cf";
+  const EARLIER = "2026-11-09T12:00:00.000Z";
+
+  it("marks each that can join in the order given, says why another can't, and puts the clock on those that joined", async () => {
+    const { d, out, clocks, memory, synced } = deps([
+      { number: 51 },
+      { number: 48, state: "closed" },
+      { number: 57, comments: [marked(1, 1, OTHER)] },
+      { number: 52 },
+    ]);
+
+    expect(
+      await main(["refining", "52", "48", "57", "999", "51", "52"], d),
+    ).toBe(0);
+    expect(out).toEqual([
+      "#52  refining",
+      "#48  not refining: closed",
+      "#57  not refining: being refined in another session, local 502d66cf",
+      "#999  not refining: no such ticket",
+      "#51  refining",
+    ]);
+    for (const n of [51, 52])
+      expect(last(memory, n)).toContain(
+        "<!-- work-status: refining local 359bd84e -->",
+      );
+    expect(memory.comments(52)).toHaveLength(1);
+    expect(memory.comments(57)).toHaveLength(1);
+    expect(clocks.get(SESSION)).toEqual({
+      issue: null,
+      batch: ["52", "51"],
+      pr: null,
+      stage: "refine",
+      start: NOW.toISOString(),
+      prRepo: null,
+    });
+    expect(synced).toEqual(["sync"]);
+  });
+
+  it.each([
+    ["that waits on a reply", [marked(1, 1, OTHER), marked(2, 2, "waiting")]],
+    ["that is refined", [marked(1, 1, OTHER), marked(2, 2, "refined")]],
+    ["this session is refining", [marked(1, 1, "refining local 359bd84e")]],
+    [
+      "another session left over a day ago",
+      [{ ...marked(1, 1, OTHER), createdAt: "2026-11-08T12:00:00Z" }],
+    ],
+  ])("takes a ticket %s", async (_what, comments) => {
+    const { d, out } = deps([{ number: 51, comments }, { number: 52 }]);
+
+    expect(await main(["refining", "51", "52"], d)).toBe(0);
+    expect(out).toEqual(["#51  refining", "#52  refining"]);
+  });
+
+  it("passes over what is no key, in the words it was typed", async () => {
+    const { d, out } = deps([{ number: 51 }]);
+
+    await main(["refining", "51", "cart"], d);
+    expect(out).toEqual([
+      "#51  refining",
+      "cart  not refining: no such ticket",
+    ]);
+  });
+
+  it("counts a ticket given twice once, whether or not it joins", async () => {
+    const { d, out, memory } = deps([{ number: 51 }, { number: 52 }]);
+
+    await main(
+      ["refining", "51", "999", "52", "acme/widgets#51", "#52", "999"],
+      d,
+    );
+    expect(out).toEqual([
+      "#51  refining",
+      "#999  not refining: no such ticket",
+      "#52  refining",
+      "#52  not refining: no such ticket",
+    ]);
+    expect(memory.comments(51)).toHaveLength(1);
+  });
+
+  it("leaves no batch when one of several joins", async () => {
+    const { d, clocks } = deps([
+      { number: 51 },
+      { number: 48, state: "closed" },
+    ]);
+
+    expect(await main(["refining", "51", "48"], d)).toBe(0);
+    expect(clocks.get(SESSION)).toEqual({
+      issue: "51",
+      pr: null,
+      stage: "refine",
+      start: NOW.toISOString(),
+      prRepo: null,
+    });
+  });
+
+  it("exits 1, and leaves the clock and the board alone, when none joins", async () => {
+    const { d, clocks, synced } = deps([
+      { number: 48, state: "closed" },
+      { number: 49, state: "closed" },
+    ]);
+    const clock = { issue: "7", start: EARLIER };
+    clocks.set(SESSION, clock);
+
+    expect(await main(["refining", "48", "49"], d)).toBe(1);
+    expect(clocks.get(SESSION)).toEqual(clock);
+    expect(synced).toEqual([]);
+  });
+
+  it("closes a running clock's window, and those of the agents that work for a ticket", async () => {
+    const { d, clocks, machine } = deps([{ number: 51 }, { number: 52 }]);
+    clocks.set(SESSION, { issue: "7", stage: "build", start: EARLIER });
+    const own = {
+      start: EARLIER,
+      ticket: "9",
+      pr: null,
+      stage: "refine" as const,
+      agent: "toolu_9",
+    };
+    d.sessions.closeAgents = (_session, end) => [{ ...own, end }];
+
+    await main(["refining", "51", "52"], d);
+    expect(machine.sent[0]!.windows).toEqual([
+      expect.objectContaining({ ticket: "7", stage: "build" }),
+      { ...own, end: NOW.toISOString(), repo: "acme/widgets" },
+    ]);
+  });
+});
+
+describe("a cost note in a batch", () => {
+  const START = "2026-11-09T12:00:00.000Z";
+  let root: string;
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  const at = (minute: number) =>
+    `2026-11-09T12:${String(minute).padStart(2, "0")}:00.000Z`;
+  /** A request at a minute after noon, of `dollars` at list price. */
+  const request = (id: string, minute: number, dollars: number) => ({
+    type: "assistant",
+    timestamp: at(minute),
+    requestId: id,
+    message: {
+      model: "claude-sonnet-5-5",
+      usage: { output_tokens: dollars * 100_000 },
+    },
+  });
+  const lines = (entries: object[]) =>
+    entries.map((e) => JSON.stringify(e)).join("\n");
+  const agentFile = (run: string, entries: object[]) => {
+    const file = join(root, "p", SESSION, "subagents", `agent-${run}`);
+    writeFileSync(`${file}.jsonl`, lines(entries));
+    writeFileSync(`${file}.meta.json`, JSON.stringify({ toolUseId: run }));
+  };
+
+  /** A session refining #51 and #52, with $4 of its own, $1 of #51's
+   * reader's, and $2 of #52's. */
+  function batch() {
+    const made = deps([
+      { number: 51, body: PLAIN_BODY },
+      { number: 52, body: PLAIN_BODY },
+      { number: 7 },
+    ]);
+    root = mkdtempSync(join(tmpdir(), "batch-"));
+    mkdirSync(join(root, "p", SESSION, "subagents"), { recursive: true });
+    writeFileSync(
+      join(root, "p", `${SESSION}.jsonl`),
+      lines([request("own", 5, 4)]),
+    );
+    agentFile("reader51", [request("a", 10, 1)]);
+    agentFile("reader52", [request("b", 10, 2)]);
+    made.machine.agents.set(SESSION, {
+      reader51: newAgent("51", "lunamill-ticket-reader", at(1)),
+      reader52: newAgent("52", "lunamill-ticket-reader", at(1)),
+    });
+    made.clocks.set(SESSION, {
+      issue: null,
+      batch: ["51", "52"],
+      stage: "refine",
+      start: START,
+    });
+    made.d.measure = (...args) => measureSession(root, ...args);
+    return made;
+  }
+  const total = (m: ReturnType<typeof memoryTickets>, n: number) =>
+    /cost-total: ([\d.]+)/.exec(last(m, n))?.[1];
+
+  it("holds what the ticket's own agents spent, and no other's", async () => {
+    const { d, memory } = batch();
+
+    await main(["refined", "51"], d);
+    await main(["waiting", "52"], d);
+    expect(total(memory, 51)).toBe("1.00");
+    expect(total(memory, 52)).toBe("2.00");
+  });
+
+  it("adds only what the ticket's agents spent since its last note", async () => {
+    const { d, memory } = batch();
+    await main(["waiting", "51"], d);
+    agentFile("reader51", [
+      request("a", 10, 1),
+      { ...request("c", 0, 3), timestamp: "2026-11-09T13:10:00.000Z" },
+    ]);
+    d.now = () => new Date("2026-11-09T13:20:00.000Z");
+
+    await main(["refined", "51"], d);
+    expect(total(memory, 51)).toBe("4.00");
+  });
+
+  it("leaves the agents' requests out of a note measured by time on another ticket", async () => {
+    const { d, clocks, memory } = batch();
+    clocks.set(SESSION, { issue: "7", stage: "build", start: START });
+
+    await main(["cost", "7"], d);
+    expect(total(memory, 7)).toBe("4.00");
+  });
+
+  it("holds the agents' spend and the clock's time on a ticket the clock moved to", async () => {
+    const { d, clocks, memory } = batch();
+    clocks.set(SESSION, { issue: "51", stage: "build", start: START });
+
+    await main(["cost", "51"], d);
+    expect(total(memory, 51)).toBe("5.00");
+  });
+
+  it("closes a window with no ticket, and the clock keeps its batch", async () => {
+    const { d, clocks, machine } = batch();
+
+    await main(["cost", "51"], d);
+    expect(machine.sent[0]!.windows).toEqual([
+      {
+        start: START,
+        end: NOW.toISOString(),
+        ticket: null,
+        pr: null,
+        stage: "refine",
+        repo: "acme/widgets",
+      },
+    ]);
+    expect(clocks.get(SESSION)).toEqual({
+      issue: null,
+      batch: ["51", "52"],
+      pr: null,
+      stage: "refine",
+      start: NOW.toISOString(),
+      prRepo: null,
+    });
+  });
+
+  it("closes the windows of the agents with the session's", async () => {
+    const { d, machine } = batch();
+    d.sessions.closeAgents = (_session, end) => [
+      {
+        start: START,
+        end,
+        ticket: "51",
+        pr: null,
+        stage: "refine",
+        agent: "reader51",
+      },
+    ];
+
+    await main(["waiting", "51"], d);
+    expect(machine.sent[0]!.windows[1]).toMatchObject({
+      agent: "reader51",
+      end: NOW.toISOString(),
+      repo: "acme/widgets",
+    });
+  });
+
+  it.each([
+    ["claim", ["claim", "7"]],
+    ["refining one ticket", ["refining", "7"]],
+  ])("is over once the session goes on to %s", async (_what, argv) => {
+    const { d, clocks } = batch();
+
+    await main(argv, d);
+    expect(clocks.get(SESSION)).toMatchObject({ issue: "7" });
+    expect(clocks.get(SESSION)).not.toHaveProperty("batch");
+  });
+
+  it.each(["waiting", "cost", "refined"])(
+    "is printed after posted by %s, and not with the clock on one ticket",
+    async (command) => {
+      const { d, out, clocks } = batch();
+      await main([command, "51"], d);
+      expect(out).toEqual([
+        "posted",
+        "This session has used $0.03 of the subscription ($1.00 at API list prices) on #51 so far.",
+      ]);
+
+      out.length = 0;
+      clocks.set(SESSION, { issue: "52", start: START });
+      await main([command, "52"], d);
+      expect(out).toEqual(["posted"]);
+    },
+  );
+
+  it("prints nothing more when no cost was posted", async () => {
+    const { d, out } = batch();
+    d.measure = () => ({ ok: false, reason: "no transcript" });
+
+    await main(["waiting", "51"], d);
+    expect(out).toEqual(["posted"]);
   });
 });

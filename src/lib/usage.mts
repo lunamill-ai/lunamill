@@ -303,9 +303,13 @@ export function spendIn(
   since: string | null = null,
   until: string | null = null,
 ): Spend {
-  const requests = requestsIn(texts, since, until);
+  return spendOf(requestsIn(texts, since, until).values());
+}
+
+/** What the requests cost. */
+function spendOf(requests: Iterable<{ model: string; tokens: Tokens }>): Spend {
   const spend: Spend = { dollars: 0, priced: 0, unpriced: new Map() };
-  for (const { model, tokens } of requests.values()) {
+  for (const { model, tokens } of requests) {
     const price = requestPrice(model, tokens);
     if (price === null) {
       const total = totalTokens(tokens);
@@ -439,6 +443,18 @@ export function readSession(
   });
 }
 
+/** Whose requests a measure counts, in a session with agents that work for
+ * a ticket of their own. */
+export type Share = {
+  /** Those agents, by their runs. None counts in what is measured by
+   * time. */
+  tied: ReadonlySet<string>;
+  /** The ones to count, each from its own time. */
+  agents: ReadonlyMap<string, string>;
+  /** Whether what is measured by time counts at all. */
+  timed: boolean;
+};
+
 /** What this session spent from `since`, or since it started, up to
  * `until`. */
 export function measureSession(
@@ -446,11 +462,12 @@ export function measureSession(
   session: string,
   since: string | null,
   until: string | null = null,
+  share: Share = { tied: new Set(), agents: new Map(), timed: true },
 ): Measured {
   if (!session) return { ok: false, reason: "the session has no ID" };
-  const paths = sessionTranscripts(root, session);
-  if (!paths) return { ok: false, reason: `no transcript for ${session}` };
-  const texts = paths.map((p) => readFileSync(p, "utf8"));
+  const files = readSession(root, session);
+  if (!files) return { ok: false, reason: `no transcript for ${session}` };
+  const texts = files.map((f) => f.text);
   if (unreadable(texts)) {
     const version = versionIn(texts);
     return {
@@ -459,5 +476,20 @@ export function measureSession(
       unreadable: { version },
     };
   }
-  return { ok: true, spend: spendIn(texts, since, until) };
+  if (share.timed && share.tied.size === 0)
+    return { ok: true, spend: spendIn(texts, since, until) };
+  const to = until === null ? Infinity : Date.parse(until);
+  const from = (agent: string | null): number => {
+    if (agent !== null && share.tied.has(agent)) {
+      const own = share.agents.get(agent);
+      return own === undefined ? Infinity : Date.parse(own);
+    }
+    if (!share.timed) return Infinity;
+    return since === null ? -Infinity : Date.parse(since);
+  };
+  const counted = requestsOf(files).filter((r) => {
+    const at = Date.parse(r.at);
+    return at >= from(r.agent) && at < to;
+  });
+  return { ok: true, spend: spendOf(counted) };
 }

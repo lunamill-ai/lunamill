@@ -8,11 +8,14 @@
 //
 // It records only reviewers, the agents defined in the repository's
 // .claude/agents/ folder, and only while the session's cost clock runs on
-// an issue (`lunamill ticket claim` or `refining`). Recording a
-// run never blocks the reviewer: every error exits 0, and a failed GitHub
-// call shows the owner one warning line through `systemMessage`. Neither
-// event carries the model, so the start reads it from the agent's
-// definition, and the finish corrects it from the transcript.
+// an issue (`lunamill ticket claim` or `refining`). An agent that works for
+// one ticket of several is recorded on that ticket once it stops, since what
+// ties it to the ticket cannot be read when it starts, and a reader, which
+// refines the ticket and reviews nothing, is not recorded. Recording a run
+// never blocks the reviewer: every error exits 0, and a failed GitHub call
+// shows the owner one warning line through `systemMessage`. Neither event
+// carries the model, so the start reads it from the agent's definition, and
+// the finish corrects it from the transcript.
 //
 // It reads the repository from Lunamill's settings only when it has a
 // run to record, so a hook that fires before npm ci does nothing else.
@@ -38,7 +41,8 @@ import { renderEntry } from "./tickets/record-comments.mts";
 import { keyThere, readClock, sessionFiles, type Clock } from "./lib/clock.mts";
 import { fullWordOf } from "./lib/repositories.mts";
 import { subscriptionDollars } from "./lib/pricing.mts";
-import { dollars, spendIn } from "./lib/usage.mts";
+import { dollars, spendIn, type AgentMeta } from "./lib/usage.mts";
+import { READER, readAgents, type WorkAgents } from "./lib/work-agents.mts";
 import {
   REVIEWER_RUNS_MARK,
   isStuck,
@@ -66,6 +70,8 @@ export type Deps = {
   tickets: () => Promise<Tickets>;
   now: () => Date;
   clock: (session: string) => Clock | null;
+  /** Which ticket each of the session's agents works for. */
+  agents: (session: string) => WorkAgents;
   /** The text of a file, or null when it cannot be read. */
   readFile: (path: string) => string | null;
   state: {
@@ -230,6 +236,20 @@ export const commentFor = (
   now: Date,
 ): string => renderEntry(entryForRuns(session, runs, now));
 
+/** The record of the agent whose transcript is at `path`, or null when it
+ * works for no ticket of its own. */
+function tiedAgent(session: string, path: string | undefined, d: Deps) {
+  if (!path) return null;
+  try {
+    const meta = JSON.parse(
+      d.readFile(path.replace(/\.jsonl$/, ".meta.json")) ?? "null",
+    ) as AgentMeta | null;
+    return d.agents(session)[meta?.toolUseId ?? ""] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function publish(
   issue: Key,
   session: string,
@@ -266,10 +286,14 @@ export async function main(
   if (definition === null) return 0;
   let issue: Key | null = null;
   try {
-    const clock = d.clock(session);
-    if (!clock || clock.issue === null) return 0;
-    issue = clock.issue;
-    const on: Key = clock.issue;
+    const tied =
+      event === "stop"
+        ? tiedAgent(session, input.agent_transcript_path, d)
+        : null;
+    if (tied?.type === READER) return 0;
+    issue = tied?.ticket ?? d.clock(session)?.issue ?? null;
+    if (issue === null) return 0;
+    const on: Key = issue;
     await d.locked(session, async () => {
       const state = d.state.read(session, on);
       const now = d.now().toISOString();
@@ -290,7 +314,7 @@ export async function main(
             id,
             reviewer,
             model: modelName(definition),
-            start: now,
+            start: tied?.at ?? now,
             result: "running",
           };
           state.runs.push(run);
@@ -395,6 +419,7 @@ export async function run(argv: string[]): Promise<number> {
     },
     now: () => new Date(),
     clock: readClock,
+    agents: readAgents,
     readFile: read,
     state: {
       read: (session, issue) => parseState(read(statePath(session, issue))),

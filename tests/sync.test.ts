@@ -195,6 +195,7 @@ describe("lunamill sync", () => {
         ],
       }),
       expect.objectContaining({ matcher: "Read|Grep|Glob" }),
+      expect.objectContaining({ matcher: "Agent|Task" }),
     ]);
 
     expect(hooks.PermissionRequest).toEqual([
@@ -473,7 +474,7 @@ describe("lunamill sync", () => {
 
     const written = JSON.parse(read(".claude/settings.json")!);
     expect(written.model).toBe("x");
-    expect(written.hooks.PreToolUse).toHaveLength(3);
+    expect(written.hooks.PreToolUse).toHaveLength(4);
     expect(written.hooks.PreToolUse[0]).toEqual({
       matcher: "Edit",
       hooks: [own],
@@ -1022,6 +1023,10 @@ describe("factoryHooks", () => {
    * more is started for a call whose input does not name the file. */
   const NAMED =
     'input=$(cat); case "$input" in *lunamill/credentials*) ;; *) exit 0 ;; esac; printf \'%s\' "$input" |';
+  /** The same for an agent: nothing is started for one with nothing to do
+   * with a ticket. */
+  const TIED =
+    'input=$(cat); case "$input" in *lunamill-ticket*) ;; *) exit 0 ;; esac; printf \'%s\' "$input" |';
 
   it("runs the machine's factory, and stops a command or a file read where there is none", () => {
     const installed = `command -v lunamill >/dev/null 2>&1 || { echo "${MISSING}" >&2; exit 2; };`;
@@ -1029,6 +1034,7 @@ describe("factoryHooks", () => {
       `SessionStart: command -v lunamill >/dev/null 2>&1 || { echo "${MISSING}"; exit 0; }; lunamill session-start`,
       `PreToolUse: ${installed} lunamill guard`,
       `PreToolUse: ${installed} ${NAMED} lunamill guard credentials`,
+      `PreToolUse: ${installed} ${TIED} lunamill guard agent`,
       "PermissionRequest: command -v lunamill >/dev/null 2>&1 || exit 0; lunamill guard permission",
       "SubagentStart: lunamill reviewers start 2>/dev/null || true",
       "SubagentStop: lunamill reviewers stop 2>/dev/null || true",
@@ -1041,6 +1047,7 @@ describe("factoryHooks", () => {
       'SessionStart: node "$CLAUDE_PROJECT_DIR"/bin/lunamill.js session-start',
       'PreToolUse: node "$CLAUDE_PROJECT_DIR"/bin/lunamill.js guard',
       `PreToolUse: ${NAMED} node "$CLAUDE_PROJECT_DIR"/bin/lunamill.js guard credentials`,
+      `PreToolUse: ${TIED} node "$CLAUDE_PROJECT_DIR"/bin/lunamill.js guard agent`,
       'PermissionRequest: node "$CLAUDE_PROJECT_DIR"/bin/lunamill.js guard permission',
       'SubagentStart: node "$CLAUDE_PROJECT_DIR"/bin/lunamill.js reviewers start 2>/dev/null || true',
       'SubagentStop: node "$CLAUDE_PROJECT_DIR"/bin/lunamill.js reviewers stop 2>/dev/null || true',
@@ -1090,6 +1097,41 @@ describe("factoryHooks", () => {
       });
       expect([r.status, r.stdout, r.stderr]).toEqual([0, "", ""]);
     });
+  });
+
+  describe("the hook on what starts an agent, run by sh", () => {
+    const [, group] = factoryHooks(null).find(
+      ([, g]) => g.matcher === "Agent|Task",
+    ) ?? [null, { hooks: [{ command: "exit 99" }] }];
+    let box = "";
+    afterEach(() => rmSync(box, { recursive: true, force: true }));
+
+    it.each([
+      ["a reader", "lunamill-ticket-reader", "Refine it.", true],
+      ["one tied to a ticket", "Explore", "lunamill-ticket: 51\nLook.", true],
+      ["any other", "Explore", "Look.", false],
+    ])(
+      "hands the guard the input of %s, or starts nothing",
+      (_what, subagent_type, prompt, starts) => {
+        box = mkdtempSync(join(tmpdir(), "factory-agent-"));
+        const got = join(box, "got");
+        writeFileSync(
+          join(box, "lunamill"),
+          `#!/bin/sh\n{ echo "$*"; cat; } > "${got}"\nexit 2\n`,
+          { mode: 0o755 },
+        );
+        const input = JSON.stringify({ tool_input: { subagent_type, prompt } });
+        const r = spawnSync("/bin/sh", ["-c", group.hooks[0]!.command], {
+          input,
+          encoding: "utf8",
+          env: { PATH: `${box}:${process.env.PATH}` },
+        });
+        expect([
+          r.status,
+          existsSync(got) ? readFileSync(got, "utf8") : null,
+        ]).toEqual(starts ? [2, `guard agent\n${input}`] : [0, null]);
+      },
+    );
   });
 
   describe("the hook on the credentials file, run by sh", () => {
@@ -1164,7 +1206,7 @@ describe("factoryHooks", () => {
   it("replaces an entry an earlier release wrote, which ran a copy in node_modules", () => {
     const old = withHooks(null, "node_modules/@o/factory/bin/lunamill.js");
     const now = JSON.parse(withHooks(old, null));
-    expect(now.hooks.PreToolUse).toHaveLength(2);
+    expect(now.hooks.PreToolUse).toHaveLength(3);
     expect(now.hooks.PreToolUse[0].hooks[0].command).toMatch(
       /; lunamill guard$/,
     );
@@ -1173,6 +1215,28 @@ describe("factoryHooks", () => {
       `${JSON.stringify({ attribution: now.attribution }, null, 2)}\n`,
     );
   });
+
+  it.each([null, "bin/lunamill.js", "packages/factory/bin/lunamill.js"])(
+    "are all there in what sync writes for launcher %s, and not once one is gone or changed",
+    (launcher) => {
+      const text = withHooks(null, launcher);
+      expect(hasFactoryHooks(text)).toBe(true);
+      for (const [event, group] of factoryHooks(launcher)) {
+        const without = JSON.parse(text);
+        without.hooks[event] = without.hooks[event].filter(
+          (g: { matcher?: string }) => g.matcher !== group.matcher,
+        );
+        expect([event, hasFactoryHooks(JSON.stringify(without))]).toEqual([
+          event,
+          false,
+        ]);
+      }
+      expect(hasFactoryHooks(text.replace("guard agent", "guard commit"))).toBe(
+        false,
+      );
+      expect(hasFactoryHooks(text.replace("Agent|Task", "Task"))).toBe(false);
+    },
+  );
 
   it("replaces the guard on the credentials file as an earlier release wrote it, and writes it once", () => {
     const earlier = {
@@ -1341,7 +1405,11 @@ describe("lunamill sync: the ticket system in the workflow files", () => {
     "guards the credentials file for reading, searching, and listing files with %s",
     async (_, systems) => {
       const groups = (await settingsJson(systems)).hooks.PreToolUse!;
-      expect(groups.map((g) => g.matcher)).toEqual(["Bash", "Read|Grep|Glob"]);
+      expect(groups.map((g) => g.matcher)).toEqual([
+        "Bash",
+        "Read|Grep|Glob",
+        "Agent|Task",
+      ]);
       expect(groups[1]!.hooks[0]!.command).toMatch(/ guard credentials$/);
     },
   );

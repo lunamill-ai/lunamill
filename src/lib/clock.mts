@@ -23,6 +23,9 @@ export type Clock = {
   costFrom?: string;
   /** The repository `pr` is in, while the clock holds one. */
   prRepo?: string | null;
+  /** The tickets a session refines at once; `issue` is null while it has
+   * them. */
+  batch?: string[];
 };
 
 /** Where the next cost note measures from. */
@@ -58,7 +61,7 @@ export function sessionFiles(own: string = commonDir()): SessionFiles {
 /** A key of this checkout's as the session's first checkout types it. */
 export const keyThere = (f: SessionFiles, key: string) =>
   key === f.here ? f.there! : key;
-const keyHere = (f: SessionFiles, key: string | null) =>
+export const keyHere = (f: SessionFiles, key: string | null) =>
   key !== null && key === f.there ? f.here! : key;
 
 /** The key as a file's name takes it. */
@@ -78,7 +81,15 @@ export function readClock(session: string): Clock | null {
   const clock = existsSync(path)
     ? parseClock(readFileSync(path, "utf8"))
     : null;
-  return clock && { ...clock, issue: keyHere(sessionFiles(), clock.issue) };
+  if (!clock) return null;
+  const files = sessionFiles();
+  return {
+    ...clock,
+    issue: keyHere(files, clock.issue),
+    ...(clock.batch
+      ? { batch: clock.batch.map((key) => keyHere(files, key)!) }
+      : {}),
+  };
 }
 
 /** A clock file's text as the clock, or null when it is not one. */
@@ -91,6 +102,7 @@ export function parseClock(text: string): Clock | null {
       stage?: unknown;
       costFrom?: unknown;
       prRepo?: unknown;
+      batch?: unknown;
     };
     if (Number.isNaN(Date.parse(clock.start))) return null;
     const rest = {
@@ -101,6 +113,11 @@ export function parseClock(text: string): Clock | null {
         ? { costFrom: clock.costFrom }
         : {}),
       ...(typeof clock.prRepo === "string" ? { prRepo: clock.prRepo } : {}),
+      ...(Array.isArray(clock.batch) &&
+      clock.batch.length > 0 &&
+      clock.batch.every((key) => typeof key === "string")
+        ? { batch: clock.batch as string[] }
+        : {}),
     };
     // A clock written before tickets had keys holds the issue's number.
     if (typeof clock.issue === "number" && Number.isInteger(clock.issue))
@@ -125,5 +142,6 @@ export function writeClockAt(path: string, clock: Clock): void {
 export function writeClock(session: string, clock: Clock): void {
   const files = sessionFiles();
   const issue = clock.issue === null ? null : keyThere(files, clock.issue);
-  writeFileSync(clockPath(session), JSON.stringify({ ...clock, issue }));
+  const batch = clock.batch?.map((key) => keyThere(files, key));
+  writeFileSync(clockPath(session), JSON.stringify({ ...clock, issue, batch }));
 }

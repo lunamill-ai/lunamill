@@ -22,6 +22,8 @@ export type Run = {
   parent: string | null;
   at: string;
   ends: { at: string; ended: RunEnd }[];
+  /** For a skill an agent ran, that agent's run. */
+  readFrom?: string;
 };
 
 /** A plugin the coding agent has installed, from its
@@ -342,6 +344,7 @@ export function runsIn(files: TranscriptFile[], where: Where): Run[] {
         parent,
         at,
         ends: [],
+        ...(self === null ? {} : { readFrom: self }),
       };
       runs.push(r);
       if (self === null && cloud === null && name === where.cloudSkill)

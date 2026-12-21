@@ -942,8 +942,8 @@ export function prDeps(
       env: process.env,
       now: () => new Date(),
       clock: { read: readClock, write: writeClock },
-      measure: (session, since, until) =>
-        measureSession(projectsDir(process.env), session, since, until),
+      measure: (session, since, until, share) =>
+        measureSession(projectsDir(process.env), session, since, until, share),
       sessions: machineSessions(process.env),
     },
   };

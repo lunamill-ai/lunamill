@@ -285,6 +285,47 @@ describe("measureSession", () => {
     expect(measured.ok && measured.spend.dollars).toBeCloseTo(0.02);
   });
 
+  it("counts the agents that work for a ticket only where it is asked to, each from its own time", () => {
+    const root = projects();
+    const subagents = join(root, "-home-user-widgets", "s1", "subagents");
+    const at = (hour: number) => `2026-11-09T${hour}:00:00.000Z`;
+    const request = (id: string, hour: number, dollars: number) =>
+      JSON.stringify({
+        ...(JSON.parse(
+          entry(id, "claude-sonnet-5-5", { output_tokens: dollars * 100_000 }),
+        ) as object),
+        timestamp: at(hour),
+      });
+    writeFileSync(
+      join(root, "-home-user-widgets", "s1.jsonl"),
+      request("own", 12, 1),
+    );
+    writeFileSync(
+      join(subagents, "agent-a.jsonl"),
+      [request("a1", 11, 2), request("a2", 13, 4)].join("\n"),
+    );
+    writeFileSync(join(subagents, "agent-b.jsonl"), request("b", 12, 8));
+    writeFileSync(join(subagents, "agent-c.jsonl"), request("c", 12, 16));
+    for (const id of ["a", "b", "c"])
+      writeFileSync(
+        join(subagents, `agent-${id}.meta.json`),
+        JSON.stringify({ toolUseId: `toolu_${id}` }),
+      );
+    const spent = (timed: boolean, agents: [string, string][]) => {
+      const m = measureSession(root, "s1", at(10), at(14), {
+        tied: new Set(["toolu_a", "toolu_b"]),
+        agents: new Map(agents),
+        timed,
+      });
+      return m.ok && Math.round(m.spend.dollars);
+    };
+
+    expect(spent(true, [])).toBe(1 + 16);
+    expect(spent(false, [["toolu_a", at(12)]])).toBe(4);
+    expect(spent(false, [["toolu_a", at(10)]])).toBe(2 + 4);
+    expect(spent(true, [["toolu_b", at(10)]])).toBe(1 + 16 + 8);
+  });
+
   it("says the transcripts are in a form it cannot read, with the version their entries carry", () => {
     const root = projects();
     const odd = JSON.stringify({

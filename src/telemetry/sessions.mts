@@ -33,6 +33,8 @@ export type SessionRecord = {
   /** When its transcripts were last written as of a sweep after which the
    * app had taken everything. */
   sweptAt?: number | null;
+  /** The sessions its agents that work for a ticket are sent as. */
+  agentSessions?: string[];
 };
 
 /** A lock older than this was left by a closer that died. */
@@ -99,6 +101,13 @@ export function listRecords(env: Env): SessionRecord[] {
     .filter((r): r is SessionRecord => r !== null);
 }
 
+/** The session's record, or, for a session an agent is sent as, the record
+ * of the session that started the agent. */
+const recordFor = (env: Env, session: string): SessionRecord | null =>
+  readRecord(env, session) ??
+  listRecords(env).find((r) => r.agentSessions?.includes(session)) ??
+  null;
+
 /** Marks each event the app took in its session's record. */
 export function markTaken(
   env: Env,
@@ -109,7 +118,7 @@ export function markTaken(
     if (e.session)
       bySession.set(e.session, [...(bySession.get(e.session) ?? []), e.id]);
   for (const [session, ids] of bySession) {
-    const r = readRecord(env, session);
+    const r = recordFor(env, session);
     if (!r) continue;
     const taken = new Set(r.taken);
     const before = taken.size;
