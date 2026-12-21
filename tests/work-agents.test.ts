@@ -381,3 +381,12 @@ describe("a batch, placed as the dashboard places it", () => {
     ]);
   });
 });
+
+describe("the file of a session's agents", () => {
+  it.each(["{", "null", '"text"'])("holds none when it reads %j", (text) => {
+    const path = join(dir, "work-agents-s1");
+    writeFileSync(path, text);
+
+    expect(readAgentsAt(path)).toEqual({});
+  });
+});

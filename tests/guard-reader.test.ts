@@ -60,6 +60,7 @@ describe("lunamill guard reader", () => {
     "FOO=1 /usr/local/bin/lunamill ticket edit 51 --body-file b.md",
     "bash -c 'lunamill ticket edit 51 --body-file b.md'",
     'echo "$(lunamill ticket edit 51 --body-file b.md)"',
+    'echo "`lunamill ticket edit 51 --body-file b.md`"',
   ])("refuses a reader's %s", async (command) => {
     expect(await run(command, READER)).toEqual({ code: 2, err: [REFUSAL] });
   });

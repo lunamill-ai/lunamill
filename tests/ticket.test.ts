@@ -3317,6 +3317,20 @@ describe("refining several tickets", () => {
     expect(memory.comments(51)).toHaveLength(1);
   });
 
+  it("marks none when a ticket can't be read, rather than calling it no such ticket", async () => {
+    const { d, out, memory, clocks } = deps([{ number: 51 }, { number: 52 }]);
+    const read = memory.tickets.read;
+    memory.tickets.read = async (key) => {
+      if (key === "52") throw new Error("HTTP 502");
+      return read(key);
+    };
+
+    expect(await main(["refining", "51", "52"], d)).toBe(1);
+    expect(out).toEqual(["failed"]);
+    expect(memory.comments(51)).toEqual([]);
+    expect(clocks.size).toBe(0);
+  });
+
   it("leaves no batch when one of several joins", async () => {
     const { d, clocks } = deps([
       { number: 51 },
