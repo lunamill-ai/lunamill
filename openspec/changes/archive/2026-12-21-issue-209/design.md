@@ -13,6 +13,7 @@
 ## Contracts
 
 - Lock, under a preset in a folder only: `poller-reads: { board, ready, label, max-per-hour, poll-minutes }`. `board` and `ready` are left out when the root preset has none, and are then not compared. `max-per-hour` defaults to 20, `poll-minutes` to 5, and the label to `lunamill`.
+- `presetDiffers` compares what the poller reads too, so a change to the root preset's board offers an update to a repository that follows only a folder. `pinFaults` passes a new pin with no `poller-reads`, as an earlier release writes it.
 - `triggerInEffect` in `src/poller.mts` needs no change: with no trigger in the repository's own file, it reads the lock, which holds `manual`.
 - `used` in `src/poller.mts` needs no change: it already leaves out `poll-minutes`, so a hosted poller, one of an earlier release included, reads the new lock. What stops line 25 today is `lunamill sync`, which refuses to write that lock.
 
