@@ -12,6 +12,9 @@ site:
   url: http://localhost:$PORT
 ```
 
+`site: none` turns off a site a
+[preset](../../concepts/presets.md#turning-a-setting-off) sets.
+
 Install Playwright first, with `npm install -D playwright`, or
 `lunamill config check` fails.
 

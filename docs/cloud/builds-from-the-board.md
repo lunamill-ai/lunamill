@@ -59,9 +59,8 @@ lunamill poller --once
 ```
 
 To change how often it passes, set
-[`builds.poll-minutes`](../reference/config/builds.md#builds) to 5, 10,
-15, 30, or 60, and run `lunamill sync`, which rewrites the schedule. Then
-commit it, and merge it.
+[`builds.poll-minutes`](../reference/config/builds.md#builds), run
+`lunamill sync`, which rewrites the schedule, and merge it.
 
 A repository that follows its organization's
 [preset](../concepts/presets.md) shares the organization's poller, in
@@ -78,10 +77,9 @@ the preset's `builds.poll-minutes` together:
 [`lunamill preset check`](../concepts/presets.md#checking-and-releasing)
 fails when they differ.
 
-- **It starts a build at its next pass,** every `builds.poll-minutes`
-  minutes, 5 at the fastest. The cloud runner starts scheduled runs late
-  when it is busy, so at 5, a build starts 5 to 15 minutes after the
-  ticket moves.
+- **It starts a build at its next pass.** The cloud runner starts
+  scheduled runs late when it is busy, so with passes 5 minutes apart, a
+  build starts 5 to 15 minutes after the ticket moves.
 - **On a private repository, each pass costs at least a minute,** whether
   or not a ticket was Ready. `lunamill init` suggests 30 there:
 
@@ -92,9 +90,6 @@ fails when they differ.
   | 15             | 2,880          |
   | 30             | 1,440          |
   | 60             | 720            |
-
-- **The code host can switch a schedule off** in a quiet public
-  repository. `lunamill doctor` then says how to switch it on.
 
 **It worked when** `lunamill doctor` shows `✓ lunamill.yml is enabled`,
 and a ticket you move to Ready gets a comment saying its build is
@@ -109,16 +104,19 @@ Moving a ticket to Ready records your approval. To build it, type
 
 ### The poller
 
-At each pass, for each ticket in Ready with the lunamill label and no
-open blocker, top first, the poller comments that a build is starting,
-and starts it. A nightly pass releases a ticket whose build never claimed it within 24
-hours.
+At each pass, for each ticket in Ready with the
+[lunamill label](../workflow/tickets.md#which-tickets-are-lunamills) and
+no open blocker, top first, the poller comments that a build is starting,
+and starts it. A nightly pass releases a ticket whose build never claimed
+it within 24 hours.
 
 **An organization has one poller for all its repositories,** which
 [`lunamill init --org`](../get-started/organization.md#set-an-organization-up-once)
 sets up. It builds each repository whose config in effect says
 `builds.trigger: github-action`, so `manual` in a repository's own
-config keeps it out.
+config keeps it out. The board, Ready column, label, hourly limit, and
+interval are the preset's, and
+[a repository can't set its own](../concepts/presets.md#when-sync-says-the-poller-reads-something-else).
 
 #### What it reads
 
@@ -155,18 +153,11 @@ Run the image it names.
 
 #### Its limits
 
-- **It builds only tickets with the lunamill label**
-  ([Which tickets are Lunamill's](../workflow/tickets.md#which-tickets-are-lunamills)).
-- **It starts at most 20 builds an hour,** or what `builds.max-per-hour`
-  says. Several run at once, each paying for its own minutes.
+- **It starts at most 20 builds an hour,** or what
+  [`builds.max-per-hour`](../reference/config/builds.md#builds) says.
+  Several run at once.
 - **It never retries a build.** One that failed to start leaves a comment
   with the reason, and the ticket waiting on you.
-
-## Its config
-
-[`builds.trigger`, `builds.max-per-hour`, and `builds.poll-minutes`](../reference/config/builds.md#builds)
-say which poller runs, how many builds it starts an hour, and how often
-a schedule passes.
 
 ## When something goes wrong
 

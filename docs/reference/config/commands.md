@@ -33,6 +33,9 @@ commands:
 | `coverage`             | When a session checks that new lines are tested     | none                       |
 | `relock`               | After a conflict in your lock file                  | `npm install`              |
 
+`none` turns any of them off, such as one a
+[preset](../../concepts/presets.md#turning-a-setting-off) sets.
+
 A list runs in order and stops at the first command that fails. In a
 monorepo, a command can run in each package's folder, only when that
 package changes: see [Commands for some folders](#commands-for-some-folders).
@@ -138,7 +141,6 @@ commands:
     - npx tsc --noEmit
 ```
 
-- **Default:** none.
 - **Keep them to a few seconds.** Your tests belong in the gate.
 - **They don't run in the cloud,** so put a check every build must pass
   in [`commands.gate`](#commandsgate) too.
@@ -191,10 +193,8 @@ commands:
   end-to-end: npx playwright test $FILE
 ```
 
-- **Default:** none.
 - **It makes `lunamill-e2e-reviewer` available.** List it under
-  [`plugins.test.reviewers`](plugins.md#pluginstest), with
-  `lunamill-test-reviewer`, since that list replaces the default.
+  [`plugins.test.reviewers`](plugins.md#pluginstest).
 - **In a monorepo,** a list, as for [`commands.test-one`](#commandstest-one).
 
 ## `commands.coverage`

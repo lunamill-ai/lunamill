@@ -86,3 +86,12 @@ Lunamill SHALL behave as this line says: When `lunamill poller --once --preset F
 
 - **WHEN** `lunamill poller --once --preset FILE` reads a repository's own trigger and its default branch has no `.lunamill/config.yaml`
 - **THEN** It reads `.claude/lunamill.yaml` and `.claude/lunamill.lock` there instead, and otherwise behaves as it does for `.lunamill/`.
+
+### Requirement: A repository that left the board
+
+Lunamill SHALL behave as this line says: When a repository's own config sets `tickets.board: none` or `tickets.columns.ready: none` and no `builds.trigger`, `lunamill poller --once --preset FILE` starts none of its tickets and logs the line "A repository that sets its own trigger" gives, with `manual`.
+
+#### Scenario: A repository that left the board
+
+- **WHEN** a repository's own config sets `tickets.board: none` or `tickets.columns.ready: none` and no `builds.trigger`
+- **THEN** `lunamill poller --once --preset FILE` starts none of its tickets and logs the line "A repository that sets its own trigger" gives, with `manual`.

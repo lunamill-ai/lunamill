@@ -11,8 +11,11 @@ import { join, relative, sep } from "node:path";
 import { DEFAULT_CODE_HOST } from "./code-host/index.mts";
 import {
   DEFAULT_RELOCK,
+  E2E_AGENT,
+  isOff,
   LUNAMILL_POLICY,
   movesIn,
+  OWN_OFF,
   parseSettings,
   refuseMoved,
   readYaml,
@@ -21,9 +24,16 @@ import {
   CONFIG_FILE,
   SETTINGS_KEYS,
   SettingsError,
+  SITE_AGENT,
+  SITE_SKILL,
+  takesNone,
+  type Settings,
   UnknownKeyError,
   wordsOf,
 } from "./config.mts";
+import { sameLabel } from "./labels.mts";
+import { listed } from "./lib/listed.mts";
+import { sameName } from "./lib/work-status.mts";
 import { BUILT } from "./tool-names.mts";
 import { NPMRC, refusal } from "./npmrc.mts";
 import { APPROVAL_POLICIES, CHOICES_FILE, LOCK_FILE } from "./lib/layout.mts";
@@ -100,8 +110,21 @@ export type Pinned = {
   name: string;
   commit: string;
   poller: boolean;
+  /** For a preset in a folder of a repository that holds a poller, what
+   * that poller reads. */
+  pollerReads?: PollerReads;
   settings: Obj;
   files: Record<string, string>;
+};
+
+/** What an organization's poller reads from the preset at the root of its
+ * repository, by the key the lock records each under. */
+export type PollerReads = {
+  board?: number;
+  ready?: string;
+  label: string;
+  "max-per-hour": number;
+  "poll-minutes": number;
 };
 
 /** `sha256:` and the hex SHA-256 of a file's text, read as UTF-8 as the
@@ -296,6 +319,14 @@ export function presetFaults(raw: unknown): PresetFault[] {
         item.off = true;
       });
   }
+  for (const path of OWN_OFF)
+    if (get(rest, path) === "none") {
+      faults.push({
+        text: `${path}: none: only .lunamill/config.yaml can turn this off`,
+        kind: "off",
+      });
+      take(rest, path);
+    }
   return [...faults, ...sharedFault(rest)];
 }
 
@@ -344,6 +375,13 @@ function get(raw: unknown, path: string): unknown {
   return at;
 }
 
+/** Deletes the key at `path`, leaving the block it was in. */
+function take(raw: Obj, path: string) {
+  const at = path.lastIndexOf(".");
+  const block = at < 0 ? raw : get(raw, path.slice(0, at));
+  if (isObj(block)) delete block[path.slice(at + 1)];
+}
+
 // ---------------------------------------------------------------- Combining
 
 /** One layer's settings: a preset's, or `.lunamill/config.yaml`'s. */
@@ -389,6 +427,9 @@ export type Resolution = {
   files: Map<string, { from: string; hash: string }>;
   /** `kept PATH, ... over NAME` for each preset file not written. */
   kept: string[];
+  /** Why `builds.trigger` is back at its default, such as
+   * `tickets.board is none`, or null when no preset's was dropped. */
+  noTrigger: string | null;
 };
 
 export const itemKey = (path: string, item: unknown) =>
@@ -443,7 +484,180 @@ export type Combine = {
   /** The hash of each file a preset ships, by the preset's name and the
    * file's path in the repository. */
   ships?: Map<string, Record<string, string>>;
+  /** The ticket systems with statuses of their own; those built unless
+   * given. */
+  statuses?: readonly string[];
 };
+
+/** What a preset's config no longer sets once a line over it sets `key` to
+ * a value `when` matches: settings, and plugins by name. In an order where
+ * no entry's `drops` holds an earlier entry's `key`. */
+const GOES_WITH: {
+  key: string;
+  when: (v: unknown) => boolean;
+  drops?: string[];
+  plugins?: string[];
+}[] = [
+  {
+    key: "tickets.board",
+    when: (v) => v === "none",
+    drops: [
+      "tickets.columns",
+      "tickets.fields.session",
+      "tickets.fields.runs-in",
+      "tickets.fields.cost",
+      "builds.trigger",
+      "builds.poll-minutes",
+    ],
+  },
+  {
+    key: "tickets.columns.ready",
+    when: (v) => v === "none",
+    drops: ["builds.trigger", "builds.poll-minutes"],
+  },
+  {
+    key: "builds.trigger",
+    when: (v) => v === "own-server" || v === "manual",
+    drops: ["builds.poll-minutes"],
+  },
+  { key: "site", when: isOff, plugins: [SITE_AGENT, SITE_SKILL] },
+  { key: "commands.end-to-end", when: isOff, plugins: [E2E_AGENT] },
+];
+const MOCKUPS = "plugins.refine.mockups";
+
+/** The layers without the values of a preset that GOES_WITH drops, each
+ * recorded in `r` as replaced. `r.noTrigger` and the plugins dropped, by
+ * their `PATH.NAME`, are filled in. */
+function withoutDropped(
+  c: Combine,
+  r: Resolution,
+  dropped: Set<string>,
+): Layer[] {
+  const layers = c.layers.map((l) =>
+    l.name === OWN ? l : { ...l, raw: structuredClone(l.raw) },
+  );
+  const whole = layers.filter((l) => !l.folders);
+  const replace = (key: string, l: Layer, value: unknown) => {
+    r.overridden.set(key, [
+      ...(r.overridden.get(key) ?? []),
+      { from: l.name, value },
+    ]);
+    // Still set by the preset, so a choice of it is not stale.
+    r.setBy.set(key, new Set([...(r.setBy.get(key) ?? []), l.name]));
+  };
+  const drop = (l: Layer, key: string) => {
+    const value = get(l.raw, key);
+    if (value === undefined) return false;
+    for (const [k, v] of isObj(value)
+      ? Object.entries(value).map(([k, v]) => [`${key}.${k}`, v] as const)
+      : [[key, value] as const])
+      replace(k, l, v);
+    take(l.raw, key);
+    return true;
+  };
+  const statuses = (c.statuses ?? BUILT.statuses).includes(
+    String(
+      whole
+        .map((l) => get(l.raw, "tickets.type") ?? l.raw.tickets)
+        .findLast((t) => typeof t === "string") ?? TYPED.tickets,
+    ),
+  );
+  for (const { key, when, drops = [], plugins = [] } of GOES_WITH) {
+    const sets = whole.filter((l) => (get(l.raw, key) ?? null) !== null);
+    const last = sets.at(-1);
+    const chosen =
+      last?.name === OWN
+        ? undefined
+        : sets.find((l) => l.name === c.choices[key]);
+    const winner = chosen ?? last;
+    if (!winner || !when(get(winner.raw, key))) continue;
+    const under =
+      winner.name === OWN
+        ? layers.filter((l) => l !== winner)
+        : chosen
+          ? whole.filter((l) => l !== winner && l.name !== OWN)
+          : whole.slice(0, whole.indexOf(winner));
+    for (const l of under) {
+      for (const path of drops) {
+        if (path === "tickets.columns" && statuses) continue;
+        if (drop(l, path) && path === "builds.trigger")
+          r.noTrigger ??= `${key} is none`;
+      }
+      if (!plugins.length) continue;
+      for (const path of PLUGIN_LISTS) {
+        const list = get(l.raw, path);
+        if (!Array.isArray(list)) continue;
+        const goes = (p: unknown) =>
+          isObj(p) && plugins.includes(String(p.agent ?? p.skill));
+        for (const p of list.filter(goes) as Obj[]) {
+          const at = `${path}.${p.agent ?? p.skill}`;
+          dropped.add(at);
+          replace(at, l, p);
+        }
+        const [block, last] = [path.slice(0, path.lastIndexOf(".")), path];
+        (get(l.raw, block) as Obj)[last.slice(block.length + 1)] = list.filter(
+          (p) => !goes(p),
+        );
+      }
+      if (plugins.includes(String(get(l.raw, `${MOCKUPS}.skill`)))) {
+        replace(MOCKUPS, l, get(l.raw, MOCKUPS));
+        take(l.raw, MOCKUPS);
+      }
+    }
+  }
+  return layers;
+}
+
+const possessive = (names: string[]) => listed(names.map((n) => `${n}'s`));
+
+/** Refuses what `.lunamill/config.yaml` can't say over a preset: that a
+ * list which makes a person look is empty, and a key left blank, which
+ * would change nothing. */
+function refuseNoEffect(layers: Layer[]) {
+  const own = layers.find((l) => l.name === OWN);
+  if (!own) return;
+  const setBy = (path: string) => [
+    ...new Set(
+      layers
+        .filter((l) => l !== own)
+        .filter((l) => {
+          const v = get(l.raw, path);
+          return (
+            v !== undefined &&
+            v !== null &&
+            !(Array.isArray(v) && v.length === 0) &&
+            !(isObj(v) && Object.keys(v).length === 0)
+          );
+        })
+        .map((l) => l.name),
+    ),
+  ];
+  const faults: string[] = [];
+  for (const [path, more] of [
+    ["merge.automatic.deny", ""],
+    ["merge.approval-policies", "; turn one off by name, with off: true"],
+  ] as const) {
+    const names = setBy(path);
+    if (names.length && isOff(get(own.raw, path)))
+      faults.push(
+        `${path}: can't be none: ${possessive(names)} ${names.length > 1 ? "lists always apply" : "list always applies"}${more}`,
+      );
+  }
+  const blanks = (v: unknown, path: string) => {
+    if (isObj(v))
+      for (const [k, item] of Object.entries(v))
+        blanks(item, path ? `${path}.${k}` : k);
+    if (v !== null) return;
+    const names = setBy(path);
+    if (names.length)
+      faults.push(
+        `${path}: is blank, so ${possessive(names)} still ${names.length > 1 ? "apply" : "applies"}. ${takesNone(path) ? "Write none to turn it off, or take the line out" : "Take the line out"}`,
+      );
+  };
+  blanks(own.raw, "");
+  if (faults.length)
+    throw new PresetError(faults.map((f) => `${OWN}: ${f}`).join("\n"));
+}
 
 /** The layers combined, the later over the earlier, with
  * `.lunamill/config.yaml` last. */
@@ -456,7 +670,12 @@ export function combine(c: Combine): Resolution {
     setBy: new Map(),
     files: new Map(),
     kept: [],
+    noTrigger: null,
   };
+  refuseNoEffect(c.layers);
+  /** The plugins GOES_WITH dropped, which `off: true` may still name. */
+  const dropped = new Set<string>();
+  const layers = withoutDropped(c, r, dropped);
 
   const single = (
     key: string,
@@ -569,7 +788,17 @@ export function combine(c: Combine): Resolution {
     return out;
   };
 
+  /** Whether the repository's own file turns the list at `path` off, which
+   * then replaces every preset's. */
+  const ownOff = (path: string, es: Entry[]) => {
+    const own = es.find((e) => e.layer === OWN);
+    if (!own || !isOff(own.value) || !OWN_OFF.includes(path)) return false;
+    single(path, es);
+    return true;
+  };
+
   const values = (path: string, es: Entry[]): unknown => {
+    if (ownOff(path, es)) return [];
     const odd = es.find((e) => !Array.isArray(e.value));
     if (odd) return single(path, es).value;
     const out: unknown[] = [];
@@ -591,6 +820,7 @@ export function combine(c: Combine): Resolution {
   };
 
   const plugins = (path: string, es: Entry[]): unknown => {
+    if (ownOff(path, es)) return [];
     const odd = es.find((e) => !Array.isArray(e.value));
     if (odd) return single(path, es).value;
     const groups = new Map<string, Entry[]>();
@@ -624,6 +854,7 @@ export function combine(c: Combine): Resolution {
         isObj(own.value) &&
         own.value.off === true &&
         group.length === 1 &&
+        !dropped.has(`${path}.${name}`) &&
         !(NAMED.has(path) && name === LUNAMILL_POLICY.name)
       )
         throw new PresetError(`${path}: ${name}: off, but no preset names it`);
@@ -635,13 +866,15 @@ export function combine(c: Combine): Resolution {
 
   r.raw = block(
     "",
-    c.layers
+    layers
       .filter((l) => !l.folders)
       .map((l) => ({ layer: l.name, value: l.raw })),
   ) as Obj;
   const forFolders = new WeakSet<Obj>();
-  for (const l of c.layers)
-    if (l.folders) addForFolders(r, l, l.folders, forFolders);
+  const own = layers.find((l) => l.name === OWN)?.raw;
+  for (const l of layers)
+    if (l.folders) addForFolders(r, l, l.folders, forFolders, own);
+  if (r.sources.has("builds.trigger")) r.noTrigger = null;
 
   // The files the presets ship: Lunamill's own and the repository's own
   // stay, and two presets' files are chosen as a single value is. A file
@@ -714,7 +947,20 @@ function addForFolders(
   folders: string[],
   /** The plugins earlier presets for some folders added. */
   forFolders: WeakSet<Obj>,
+  own: Obj | undefined,
 ) {
+  /** Whether the repository's own file turns `path` off, which then
+   * replaces what this preset adds to it. */
+  const ownOff = (path: string, value: unknown) => {
+    if (!isOff(get(own, path))) return false;
+    const over = r.sources.get(path)?.over ?? [];
+    r.sources.set(path, { from: OWN, over: [...new Set([...over, l.name])] });
+    r.overridden.set(path, [
+      ...(r.overridden.get(path) ?? []),
+      { from: l.name, value },
+    ]);
+    return true;
+  };
   const where = `presets[${l.index ?? 0}]`;
   for (const [k, v] of Object.entries(l.raw))
     for (const path of FOR_FOLDERS.some((f) => f.startsWith(`${k}.`)) &&
@@ -731,7 +977,8 @@ function addForFolders(
     const mine: Obj = isObj(raw.commands) ? raw.commands : {};
     raw.commands = mine;
     for (const key of COMMAND_LISTS) {
-      if (commands[key] === undefined) continue;
+      if (commands[key] === undefined || isOff(commands[key])) continue;
+      if (ownOff(`commands.${key}`, commands[key])) continue;
       const added = asList(commands[key]).map((c) =>
         inFolders(c, folders, key === "coverage" ? ["report"] : []),
       );
@@ -739,7 +986,9 @@ function addForFolders(
       const before =
         key === "relock" && mine.relock === undefined
           ? [DEFAULT_RELOCK]
-          : asList(mine[key]);
+          : isOff(mine[key])
+            ? []
+            : asList(mine[key]);
       let list = [...before, ...added];
       if (key === "test-one" || key === "end-to-end")
         list = [
@@ -779,7 +1028,7 @@ function addForFolders(
         r.sources.set(`merge.approval-policies.${p.name}`, { from: l.name });
     r.sources.set("merge.approval-policies", { from: "" });
   }
-  if (l.raw.site !== undefined) {
+  if (l.raw.site !== undefined && !ownOff("site", l.raw.site)) {
     const added = asList(l.raw.site).map((site) =>
       inFolders(site, folders, ["design-guide"]),
     );
@@ -795,6 +1044,7 @@ function addForFolders(
           throw new PresetError(
             `${where}: ${l.name} sets ${path}, which a preset for some folders can't`,
           );
+        if (ownOff(path, value)) continue;
         const plugins: Obj = isObj(raw.plugins) ? raw.plugins : {};
         raw.plugins = plugins;
         const inPhase: Obj = isObj(plugins[phase]) ? plugins[phase] : {};
@@ -924,6 +1174,9 @@ export function readLock(text: string, load: (t: string) => unknown): Lock {
             name: String(p.name),
             commit: String(p.commit),
             poller: p.poller === true,
+            ...(isObj(p["poller-reads"]) && {
+              pollerReads: p["poller-reads"] as PollerReads,
+            }),
             settings: isObj(p.settings) ? p.settings : {},
             files: Object.fromEntries(
               Object.entries(isObj(p.files) ? p.files : {}).map(([k, v]) => [
@@ -992,6 +1245,106 @@ export function pollerOf(pins: Pinned[]): string | undefined {
   return pin && parseName(pin.name).repo;
 }
 
+/** What the poller reads from its root preset's settings, or undefined for
+ * settings that are not valid. The board and the Ready column are left out
+ * when the preset sets none. */
+export function pollerReadsOf(settings: Obj): PollerReads | undefined {
+  try {
+    const { tickets, builds } = parseSettings(
+      { version: 1, ...settings },
+      () => true,
+      BUILT,
+      { preset: true },
+    );
+    const ready =
+      get(settings, "tickets.columns.ready") === undefined
+        ? undefined
+        : tickets.columns.ready?.[0];
+    return {
+      ...(tickets.board !== null && { board: tickets.board }),
+      ...(ready !== undefined && { ready }),
+      label: tickets.labels.lunamill,
+      "max-per-hour": builds.maxPerHour,
+      "poll-minutes": builds.pollMinutes,
+    };
+  } catch (e) {
+    if (e instanceof SettingsError) return undefined;
+    throw e;
+  }
+}
+
+/** What the poller of `pollerOf(pins)` reads: from the preset at its
+ * repository's root where that is pinned, and otherwise as a pin of a
+ * folder of it records. Undefined when none records it. */
+function pinnedReads(pins: Pinned[]): PollerReads | undefined {
+  const repo = pollerOf(pins);
+  const root = pins.find((p) => p.name === repo);
+  return root
+    ? pollerReadsOf(root.settings)
+    : pins.find((p) => p.pollerReads && parseName(p.name).repo === repo)
+        ?.pollerReads;
+}
+
+/** One line for each setting the organization's poller reads from its own
+ * preset that a layer here sets to something else, where that poller starts
+ * the builds of the repository with these settings. */
+export function neverRead(
+  s: Settings,
+  r: Resolution,
+  pins: Pinned[],
+): string[] {
+  const reads = s.builds.pollerIn ? pinnedReads(pins) : undefined;
+  if (!reads) return [];
+  const { board, columns, labels } = s.tickets;
+  const ready = columns.ready?.[0] ?? null;
+  const never = "never starts a build";
+  const all: [string, unknown, unknown, boolean, string][] = [
+    [
+      "tickets.board",
+      board,
+      reads.board,
+      board === reads.board,
+      `reads board ${reads.board}, so a ticket on yours ${never}`,
+    ],
+    [
+      "tickets.columns.ready",
+      ready,
+      reads.ready,
+      ready !== null && sameName(ready, reads.ready ?? ""),
+      `reads the column ${reads.ready}, so a ticket in yours ${never}`,
+    ],
+    [
+      "tickets.labels.lunamill",
+      labels.lunamill,
+      reads.label,
+      sameLabel(labels.lunamill, reads.label),
+      `looks for the label ${reads.label}, so a ticket with yours ${never}`,
+    ],
+    [
+      "builds.max-per-hour",
+      s.builds.maxPerHour,
+      reads["max-per-hour"],
+      s.builds.maxPerHour === reads["max-per-hour"],
+      `uses ${reads["max-per-hour"]}`,
+    ],
+    [
+      "builds.poll-minutes",
+      s.builds.pollMinutes,
+      reads["poll-minutes"],
+      s.builds.pollMinutes === reads["poll-minutes"],
+      `runs every ${reads["poll-minutes"]} minutes`,
+    ],
+  ];
+  return all.flatMap(([key, value, theirs, same, says]) => {
+    const from = r.sources.get(key)?.from;
+    if (!from || theirs === undefined || same) return [];
+    const out = `Take the line out${from === OWN ? "" : " of that preset"}`;
+    return [
+      `${from}: ${key}: is ${value ?? "none"}, but the poller in ${s.builds.pollerIn} ${says}. ${out}, or set builds.trigger to own-server or manual`,
+    ];
+  });
+}
+
 /** A key or a value as YAML: plain where it reads back as the same text,
  * quoted as JSON otherwise. */
 export const scalar = (v: unknown) =>
@@ -1024,6 +1377,14 @@ export function pinLines(
       `  - name: ${scalar(p.name)}`,
       `    commit: ${scalar(p.commit)}`,
       `    poller: ${p.poller}`,
+      ...(p.pollerReads
+        ? [
+            `    poller-reads: # from ${PRESET_FILE} at that commit`,
+            ...Object.entries(p.pollerReads).map(
+              ([k, v]) => `      ${k}: ${scalar(v)}`,
+            ),
+          ]
+        : []),
       ...under(
         "settings",
         Object.keys(p.settings).length

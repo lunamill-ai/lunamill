@@ -23,17 +23,17 @@ Lunamill never copies over it, and an update never touches it.
 A role is a job your skill or agent can take on. Each is optional, and
 leaving one out never turns a step off: Lunamill's own does the work.
 [`plugins`](../reference/config/plugins.md#plugins) has the shape of each
-key.
+key, and what runs without one.
 
-| Role            | Config key                                                                       | What it does                                    | What does it without one                   |
-| --------------- | -------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------ |
-| `refiner`       | [`plugins.refine.refiner`](../reference/config/plugins.md#pluginsrefine)         | Refines a ticket, in place of `lunamill-refine` | `lunamill-refine`                          |
-| `mockups`       | [`plugins.refine.mockups`](../reference/config/plugins.md#pluginsrefine)         | Makes pictures for a decision about the look    | `lunamill-design` on a website, else words |
-| `builder`       | [`plugins.build.builders`](../reference/config/plugins.md#pluginsbuild)          | Builds a ticket that carries one of its labels  | The built-in build                         |
-| `reviewer`      | [`plugins.build.reviewers`](../reference/config/plugins.md#pluginsbuild)         | Reads a finished change that touches its files  | No reviewers of your own                   |
-| `prover`        | [`plugins.test.prover`](../reference/config/plugins.md#pluginstest)              | Proves a new test can fail                      | `lunamill-mutate`                          |
-| `test-reviewer` | [`plugins.test.reviewers`](../reference/config/plugins.md#pluginstest)           | Reads new and changed tests                     | `lunamill-test-reviewer`                   |
-| `resolver`      | [`plugins.conflicts.resolvers`](../reference/config/plugins.md#pluginsconflicts) | Rebuilds its files after a merge conflict       | A merge by hand                            |
+| Role            | Config key                                                                       | What it does                                    |
+| --------------- | -------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `refiner`       | [`plugins.refine.refiner`](../reference/config/plugins.md#pluginsrefine)         | Refines a ticket, in place of `lunamill-refine` |
+| `mockups`       | [`plugins.refine.mockups`](../reference/config/plugins.md#pluginsrefine)         | Makes pictures for a decision about the look    |
+| `builder`       | [`plugins.build.builders`](../reference/config/plugins.md#pluginsbuild)          | Builds a ticket that carries one of its labels  |
+| `reviewer`      | [`plugins.build.reviewers`](../reference/config/plugins.md#pluginsbuild)         | Reads a finished change that touches its files  |
+| `prover`        | [`plugins.test.prover`](../reference/config/plugins.md#pluginstest)              | Proves a new test can fail                      |
+| `test-reviewer` | [`plugins.test.reviewers`](../reference/config/plugins.md#pluginstest)           | Reads new and changed tests                     |
+| `resolver`      | [`plugins.conflicts.resolvers`](../reference/config/plugins.md#pluginsconflicts) | Rebuilds its files after a merge conflict       |
 
 The two reviewer roles, `reviewer` and `test-reviewer`, take agents,
 which read and change nothing. Every other role takes a skill, which the
@@ -104,9 +104,6 @@ plugins:
 | **Handed**  | The ticket and the decision                                                    |
 | **Returns** | Pictures of each option, with one recommended                                  |
 | **Then**    | You choose, and the choice goes into the ticket                                |
-
-With [`site`](../reference/config/site.md#site) set, Lunamill's own
-`lunamill-design` does this unless you name your own.
 
 ## Building
 

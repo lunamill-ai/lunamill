@@ -33,16 +33,11 @@ A skill lives at `.claude/skills/NAME/SKILL.md` and an agent at
 ([Claude Code](../../integrations/claude-code.md#skills-in-claude-code)).
 
 - **`lunamill plugins`** lists every plugin in use, Lunamill's included.
-- **To leave out one a [preset](presets.md#presets) adds** to a list,
-  name it with `off: true`:
-
-  ```yaml
-  plugins:
-    build:
-      reviewers:
-        - agent: acme-security-reviewer
-          off: true
-  ```
+- **To leave out one a [preset](presets.md#presets) adds,**
+  name it with
+  [`off: true`](../../concepts/presets.md#turning-a-setting-off). `none`
+  in place of a list runs none of them, and `mockups: none` turns off a
+  preset's.
 
 - **`lunamill config check`** stops on an agent where a skill belongs or
   the other way round, a missing `files` or `labels`, one where the role
@@ -51,9 +46,7 @@ A skill lives at `.claude/skills/NAME/SKILL.md` and an agent at
 
 ## `plugins.refine`
 
-`refiner` replaces `lunamill-refine`, and `mockups` draws the choices
-when a decision changes how something looks. A role that takes one
-plugin is a block, not a list:
+Each takes one plugin, so it is a block, not a list:
 
 ```yaml
 plugins:
@@ -89,9 +82,9 @@ plugins:
 ## `plugins.test`
 
 - **`prover`** replaces `lunamill-mutate`.
-- **`reviewers`** read new and changed tests. **This list replaces the
-  default,** so list `lunamill-test-reviewer` to keep it, and
-  `reviewers: []` runs none. `lunamill-e2e-reviewer` needs
+- **`reviewers`** read new and changed tests. This list
+  [replaces the default](../../concepts/plugins.md#test-reviewer), and
+  `reviewers: none` runs none. `lunamill-e2e-reviewer` needs
   [`commands.end-to-end`](commands.md#commandsend-to-end).
 
 ```yaml
@@ -110,8 +103,7 @@ plugins:
 
 `resolvers` rebuild a file after a conflict rather than merge it, such as
 a generated API client. When two match one file, the first listed
-rebuilds it. A new resolver is used once merged, since conflicts are
-fixed with your default branch's copy of the config.
+rebuilds it.
 
 ```yaml
 plugins:

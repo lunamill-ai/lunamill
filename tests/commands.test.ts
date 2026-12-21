@@ -1336,6 +1336,14 @@ describe("lunamill relock and before-cloud-session", () => {
     expect(ran).toHaveLength(2);
   });
 
+  it("runs no command for relock: none", async () => {
+    const { d, ran, out } = deps({ commands: { relock: "none" } }, [], {});
+
+    expect(await main(["relock"], d)).toBe(0);
+    expect(ran).toEqual([]);
+    expect(out).toEqual(["✓ No relock command needs to run."]);
+  });
+
   it("runs the default npm install when relock is not written", async () => {
     const { d, ran } = deps({}, [], {});
 

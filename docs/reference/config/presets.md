@@ -21,27 +21,21 @@ presets:
 - **Default:** none.
 - **A name is `OWNER/NAME`,** the repository that holds the preset, with
   `//FOLDER` for one kept in a folder.
-- **The pin moves** when you merge the update job's pull request, or run
-  `lunamill update`
-  ([When a preset changes](../../concepts/presets.md#when-a-preset-changes)).
-  A name written here by hand isn't pinned, so the next sync stops and
+- **A name written here by hand isn't pinned,** so the next sync stops and
   names the command that pins it.
 - **While setting a repository up,** use `lunamill init --preset NAME`, or
-  choose from the list init offers
-  ([Adding a preset](../../concepts/presets.md#adding-a-preset)).
+  choose from the list init offers.
 - **A preset for some folders** applies only there:
 
   ```bash
   lunamill preset add acme/lunamill-config//python --in 'services/*'
   ```
 
-  It writes `name:` and `in: services/*` here. Its commands run in each of
-  those folders, after your own rather than in their place. It can set only
+  It writes `name:` and `in: services/*` here. It can set only
   `commands`, `plugins`, `site`, and `merge.approval-policies`.
 
-- **A preset can't set** `repository`, `merge.automatic.allow`, or
-  `merge.automatic.commands`, and can't list other presets
-  ([why](../../concepts/presets.md#what-a-preset-cant-set)).
-
-[Presets](../../concepts/presets.md#how-presets-combine) says how they
-combine, and how to write one.
+[Presets](../../concepts/presets.md) says
+[how they combine](../../concepts/presets.md#how-presets-combine),
+[how to change what one sets](../../concepts/presets.md#changing-what-a-preset-sets),
+[when the pin moves](../../concepts/presets.md#when-a-preset-changes), and
+[what one can't set](../../concepts/presets.md#what-a-preset-cant-set).

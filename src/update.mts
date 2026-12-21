@@ -588,7 +588,7 @@ export async function run(argv: string[]): Promise<number> {
         }
       },
       differs: async (pin, commit) =>
-        presetDiffers(fetch, pin.name, pin.commit, commit),
+        presetDiffers(fetch, pin.name, pin.commit, commit, load),
       move: async (moves) => {
         await movePins(root, moves, fetch);
       },

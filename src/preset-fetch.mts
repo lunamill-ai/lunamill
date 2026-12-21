@@ -22,6 +22,7 @@ import {
   ownFiles,
   parseName,
   pinsOf,
+  pollerReadsOf,
   PresetError,
   readPreset,
   short,
@@ -29,6 +30,7 @@ import {
   withPins,
   yamlDump,
   type Pinned,
+  type PollerReads,
 } from "./preset.mts";
 import { POLLER_FILE } from "./workflow-files.mts";
 import { isOldLayout, oldPathOf } from "./lib/old-layout.mts";
@@ -261,13 +263,35 @@ export function pinAt(
   load: (text: string) => unknown,
   o: { valid?: boolean } = {},
 ): Pinned {
-  const dir = fetchCommit(d, parseName(name).repo, commit);
+  const { repo, folder } = parseName(name);
+  const dir = fetchCommit(d, repo, commit);
+  const poller = existsSync(join(dir, POLLER_FILE));
+  const pollerReads = folder ? rootReads(dir, repo, load) : undefined;
   return {
     name,
     commit,
-    poller: existsSync(join(dir, POLLER_FILE)),
+    poller,
+    ...(pollerReads && { pollerReads }),
     ...readPreset(dir, name, load, o),
   };
+}
+
+/** What a repository's poller reads, from the preset at the root of its
+ * checkout in `dir`, or undefined when it holds none that can be read. */
+function rootReads(
+  dir: string,
+  repo: string,
+  load: (text: string) => unknown,
+): PollerReads | undefined {
+  if (!existsSync(join(dir, POLLER_FILE))) return undefined;
+  try {
+    return pollerReadsOf(
+      readPreset(dir, repo, load, { valid: false }).settings,
+    );
+  } catch (e) {
+    if (e instanceof PresetError) return undefined;
+    throw e;
+  }
 }
 
 /** The text of a file the preset pinned at `pin` ships, by its path in a
@@ -295,16 +319,23 @@ export function shippedText(
 
 /** Whether a preset's own files, its `lunamill-preset.yaml` and everything
  * under the `agents/` and `skills/` beside it, differ between two commits
- * of its repository. Both are downloaded when the cache lacks them. */
+ * of its repository, or, for a preset in a folder, what the repository's
+ * poller reads does. Both are downloaded when the cache lacks them. */
 export function presetDiffers(
   d: FetchDeps,
   name: string,
   from: string,
   to: string,
+  load: (text: string) => unknown,
 ): boolean {
   const { repo, folder } = parseName(name);
-  const at = (commit: string) =>
-    stable(ownFiles(join(fetchCommit(d, repo, commit), folder)));
+  const at = (commit: string) => {
+    const dir = fetchCommit(d, repo, commit);
+    return stable([
+      ownFiles(join(dir, folder)),
+      folder ? (rootReads(dir, repo, load) ?? null) : null,
+    ]);
+  };
   return from !== to && at(from) !== at(to);
 }
 
@@ -321,6 +352,7 @@ export function pinFaults(
 ): string[] {
   const same = (a: Pinned, b: Pinned) =>
     a.poller === b.poller &&
+    stable(a.pollerReads) === stable(b.pollerReads) &&
     stable(a.settings) === stable(b.settings) &&
     stable(a.files) === stable(b.files);
   return pins.flatMap((pin) => {
@@ -334,6 +366,8 @@ export function pinFaults(
     const differs = `${LOCK_FILE}: ${pin.name} at ${short(pin.commit)} does not match what that commit holds. Run: lunamill update`;
     try {
       const held = pinAt(d, pin.name, pin.commit, load, { valid: false });
+      // An earlier release pins with no record of what the poller reads.
+      if (!pin.pollerReads) delete held.pollerReads;
       return same(held, pin) ? [] : [differs];
     } catch (e) {
       if (e instanceof PresetError) return [differs];

@@ -28,6 +28,7 @@ import {
   type Git,
   whyUnread,
 } from "../src/preset-fetch.mts";
+import { POLLER_FILE } from "../src/workflow-files.mts";
 import {
   ACME,
   CACHE,
@@ -341,6 +342,56 @@ describe("a preset at one commit", () => {
     });
   });
 
+  it.each<[string, string, unknown]>([
+    [
+      "a board",
+      "version: 1\ntickets:\n  board: 7\n  columns:\n    ready: Go\n  labels:\n    lunamill: robots\nbuilds:\n  max-per-hour: 5\n",
+      {
+        board: 7,
+        ready: "Go",
+        label: "robots",
+        "max-per-hour": 5,
+        "poll-minutes": 5,
+      },
+    ],
+    [
+      "neither a board nor a Ready column",
+      "version: 1\n",
+      { label: "lunamill", "max-per-hour": 20, "poll-minutes": 5 },
+    ],
+    ["a value that is not valid", "version: 1\nbuilds: 3\n", undefined],
+  ])(
+    "records what the poller reads for a preset in a folder, from a root preset with %s, and nothing for the root's own",
+    (_, settings, reads) => {
+      root = repo(own([]));
+      const commit = publish(REPO, {
+        "": {
+          settings,
+          others: { [POLLER_FILE]: "name: Lunamill poller\n" },
+        },
+        node: { settings: "version: 1\nbuilds:\n  poll-minutes: 30\n" },
+      });
+      const at = (name: string) =>
+        pinAt(fetching(), name, commit, load, { valid: false });
+      expect(at(NODE).pollerReads).toEqual(reads);
+      expect(at(ACME)).not.toHaveProperty("pollerReads");
+    },
+  );
+
+  it("pins a preset in a folder whose root preset is not YAML, recording nothing of what the poller reads", () => {
+    root = repo(own([]));
+    const commit = publish(REPO, {
+      "": {
+        settings: "version: [\n",
+        others: { [POLLER_FILE]: "name: Lunamill poller\n" },
+      },
+      node: { settings: "version: 1\n" },
+    });
+    expect(pinAt(fetching(), NODE, commit, load)).not.toHaveProperty(
+      "pollerReads",
+    );
+  });
+
   it("says whether the commit's repository holds an organization's poller, for a preset in any folder of it", () => {
     root = repo(own([]));
     const commit = publish(REPO, {
@@ -429,10 +480,10 @@ describe("whether a preset's own files differ between two commits", () => {
       },
     });
     const d = fetching();
-    expect(presetDiffers(d, ACME, first, settings)).toBe(true);
-    expect(presetDiffers(d, ACME, settings, agent)).toBe(true);
-    expect(presetDiffers(d, ACME, agent, skill)).toBe(true);
-    expect(presetDiffers(d, ACME, first, first)).toBe(false);
+    expect(presetDiffers(d, ACME, first, settings, load)).toBe(true);
+    expect(presetDiffers(d, ACME, settings, agent, load)).toBe(true);
+    expect(presetDiffers(d, ACME, agent, skill, load)).toBe(true);
+    expect(presetDiffers(d, ACME, first, first, load)).toBe(false);
   });
 
   it("is false when only another folder of the repository changed", () => {
@@ -442,9 +493,31 @@ describe("whether a preset's own files differ between two commits", () => {
       ...BASE,
       go: { settings: "version: 1\nspecs: none\n", agents: { g: "go\n" } },
     });
-    expect(presetDiffers(fetching(), ACME, first, second)).toBe(false);
-    expect(presetDiffers(fetching(), `${REPO}//go`, first, second)).toBe(true);
+    expect(presetDiffers(fetching(), ACME, first, second, load)).toBe(false);
+    expect(presetDiffers(fetching(), `${REPO}//go`, first, second, load)).toBe(
+      true,
+    );
   });
+
+  it.each<[boolean, string, string]>([
+    [true, "the poller's board", "tickets:\n  board: 9\n"],
+    [false, "a key the poller never reads", "specs: none\n"],
+  ])(
+    "is %s for a preset in a folder when the root preset beside the poller changed %s",
+    (differs, _, changed) => {
+      root = repo(own([]));
+      const others = { [POLLER_FILE]: "name: Lunamill poller\n" };
+      const node = { settings: "version: 1\n" };
+      const first = at({ "": { settings: "version: 1\n", others }, node });
+      const second = at({
+        "": { settings: `version: 1\n${changed}`, others },
+        node,
+      });
+      expect(presetDiffers(fetching(), NODE, first, second, load)).toBe(
+        differs,
+      );
+    },
+  );
 
   it("downloads a commit the cache lacks", () => {
     root = repo(own([]));
@@ -453,7 +526,7 @@ describe("whether a preset's own files differ between two commits", () => {
     });
     const second = at(BASE);
     expect(cachedCommit(fetching(), REPO, first)).toBeNull();
-    expect(presetDiffers(fetching(), ACME, first, second)).toBe(true);
+    expect(presetDiffers(fetching(), ACME, first, second, load)).toBe(true);
     expect(cachedCommit(fetching(), REPO, first)).not.toBeNull();
   });
 });
@@ -592,6 +665,40 @@ describe("what is wrong with a lock's pins beside the base lock's", () => {
       ]);
     },
   );
+
+  it("names a new pin whose record of what the poller reads is not what its commit holds", () => {
+    root = repo(own([]));
+    const commit = publish(REPO, {
+      "": {
+        settings: "version: 1\ntickets:\n  board: 7\n",
+        others: { [POLLER_FILE]: "name: Lunamill poller\n" },
+      },
+      node: { settings: "version: 1\n" },
+    });
+    const pinned = pinAt(fetching(), NODE, commit, load);
+    expect(pinFaults(fetching(), [pinned], [], load)).toEqual([]);
+    const changed = {
+      ...pinned,
+      pollerReads: { ...pinned.pollerReads!, board: 9 },
+    };
+    expect(pinFaults(fetching(), [changed], [], load)).toEqual([
+      `.lunamill/config.lock: ${NODE} at ${commit.slice(0, 7)} does not match what that commit holds. Run: lunamill update`,
+    ]);
+  });
+
+  it("passes a new pin an earlier release wrote, with no record of what the poller reads", () => {
+    root = repo(own([]));
+    const commit = publish(REPO, {
+      "": {
+        settings: "version: 1\n",
+        others: { [POLLER_FILE]: "name: Lunamill poller\n" },
+      },
+      node: { settings: "version: 1\n" },
+    });
+    const { pollerReads, ...pinned } = pinAt(fetching(), NODE, commit, load);
+    expect(pollerReads).toBeDefined();
+    expect(pinFaults(fetching(), [pinned], [], load)).toEqual([]);
+  });
 
   it("names a pin whose commit holds no such preset", () => {
     const [pinned] = setUp();

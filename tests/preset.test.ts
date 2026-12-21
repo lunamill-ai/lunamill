@@ -11,9 +11,12 @@ import {
   main as config,
   pluginsOf,
   type Deps,
+  type Settings,
 } from "../src/config.mts";
 import {
+  combine,
   lockedVersion,
+  OWN,
   parseName,
   PresetNameError,
   settingsHash,
@@ -1210,5 +1213,558 @@ describe("where a shipped file is in its preset's folder", () => {
     [".lunamill/approval-policies/p/run.mts", "approval-policies/p/run.mts"],
   ])("finds %s at %s", (to, from) => {
     expect(shippedFrom(to)).toBe(from);
+  });
+});
+
+/** The settings of the ticket's example: a preset with a board, its
+ * columns and fields, and builds a schedule starts. */
+const COLUMNS = [
+  "    backlog: Backlog",
+  "    refining: none",
+  "    ready: Go",
+  "    building: Building",
+  "    review: Review",
+  "    done: Done",
+];
+const BOARD_SETTINGS = [
+  "version: 1",
+  "tickets:",
+  "  board: 7",
+  "  columns:",
+  ...COLUMNS,
+  "  fields:",
+  "    session: Agent",
+  "    decisions: Choices",
+  "builds:",
+  "  trigger: github-action",
+  "  poll-minutes: 10",
+  "",
+].join("\n");
+
+const LATER = "acme/later";
+
+/** A repository whose file has `body`, following ACME's preset and, where
+ * they are given, `later` after it and `choices` between them. */
+const following = (
+  acme: string,
+  body: string[] = [],
+  { later, choices }: { later?: string; choices?: string } = {},
+) => {
+  root = repo(own(later === undefined ? [ACME] : [ACME, LATER], body));
+  install(root, ACME, { "": { settings: acme } });
+  if (later !== undefined) install(root, LATER, { "": { settings: later } });
+  if (choices) put(root, ".lunamill/choices.yaml", choices);
+};
+
+const check = async () => {
+  const r = deps(root);
+  const code = await config(["check"], r.d);
+  return { code, err: r.err };
+};
+
+describe("a preset's value that only made sense beside the one replaced", () => {
+  it.each(["own-server", "manual"])(
+    "drops the preset's poll-minutes with builds.trigger: %s",
+    async (trigger) => {
+      following(BOARD_SETTINGS, ["builds:", `  trigger: ${trigger}`]);
+      const { settings, resolution } = await resolveAt(root);
+      expect(settings.builds).toEqual({
+        trigger,
+        pollMinutes: 5,
+        maxPerHour: 20,
+      });
+      expect(settings.tickets.board).toBe(7);
+      expect(resolution.overridden.get("builds.poll-minutes")).toEqual([
+        { from: ACME, value: 10 },
+      ]);
+    },
+  );
+
+  it("drops the preset's columns, board fields, trigger, and interval with tickets.board: none", async () => {
+    following(BOARD_SETTINGS, ["tickets:", "  board: none"]);
+    const { settings, resolution } = await resolveAt(root);
+    expect(settings.tickets.board).toBeNull();
+    expect(settings.tickets.columns.ready).toEqual(["Ready"]);
+    expect(settings.tickets.fields.session).toBe("Session");
+    expect(settings.tickets.ticketFields.decisions).toBe("Choices");
+    expect(settings.builds.trigger).toBe("manual");
+    expect(resolution.sources.has("tickets.columns.ready")).toBe(false);
+  });
+
+  it("keeps the trigger .lunamill/config.yaml sets beside tickets.board: none", async () => {
+    following(BOARD_SETTINGS, [
+      "tickets:",
+      "  board: none",
+      "builds:",
+      "  trigger: github-action",
+    ]);
+    const { builds } = (await resolveAt(root)).settings;
+    expect([builds.trigger, builds.pollMinutes]).toEqual(["github-action", 5]);
+  });
+
+  it("keeps the preset's columns with tickets.board: none where the ticket system has statuses of its own", () => {
+    const { raw } = combine({
+      layers: [
+        { name: ACME, raw: yaml(BOARD_SETTINGS) as Record<string, unknown> },
+        { name: OWN, raw: { tickets: { board: "none" } } },
+      ],
+      choices: {},
+      statuses: ["github"],
+    });
+    expect(raw.tickets).toMatchObject({
+      board: "none",
+      columns: { ready: "Go" },
+    });
+    expect(raw.builds).toEqual({});
+  });
+
+  it("drops the preset's trigger and interval with tickets.columns.ready: none, keeping its other columns", async () => {
+    following(BOARD_SETTINGS, ["tickets:", "  columns:", "    ready: none"]);
+    const { settings } = await resolveAt(root);
+    expect(settings.builds.trigger).toBe("manual");
+    expect(settings.tickets.columns.ready).toBeNull();
+    expect(settings.tickets.columns.building).toEqual(["Building"]);
+  });
+
+  it("accepts tickets.columns.ready: none with builds.trigger: manual", async () => {
+    following(BOARD_SETTINGS, [
+      "tickets:",
+      "  columns:",
+      "    ready: none",
+      "builds:",
+      "  trigger: manual",
+    ]);
+    expect(await check()).toEqual({ code: 0, err: [] });
+  });
+
+  it("refuses a repository that writes both halves itself", async () => {
+    following(BOARD_SETTINGS, [
+      "builds:",
+      "  trigger: manual",
+      "  poll-minutes: 15",
+    ]);
+    expect(await check()).toEqual({
+      code: 1,
+      err: [
+        ".lunamill/config.yaml: builds.poll-minutes needs builds.trigger: github-action",
+      ],
+    });
+  });
+
+  const MANUAL = "version: 1\nbuilds:\n  trigger: manual\n";
+
+  it("drops an earlier preset's value for a later preset's line", async () => {
+    following(BOARD_SETTINGS, [], { later: MANUAL });
+    expect((await resolveAt(root)).settings.builds.trigger).toBe("manual");
+  });
+
+  it("refuses a later preset's value beside an earlier preset's line", async () => {
+    following(MANUAL, [], {
+      later: "version: 1\nbuilds:\n  poll-minutes: 15\n",
+    });
+    expect(await check()).toEqual({
+      code: 1,
+      err: [
+        `${LATER}: builds.poll-minutes needs builds.trigger: github-action`,
+      ],
+    });
+  });
+
+  it("drops the later preset's value where a choice names the earlier one's line", async () => {
+    following(MANUAL, [], {
+      later: BOARD_SETTINGS,
+      choices: `builds.trigger: "${ACME}"\n`,
+    });
+    const { settings } = await resolveAt(root);
+    expect(settings.builds.trigger).toBe("manual");
+    expect(settings.tickets.board).toBe(7);
+  });
+
+  it.each<[string, string[], string | undefined]>([
+    ["a choice", [], `builds.trigger: "${ACME}"\n`],
+    ["your own line", ["builds:", "  trigger: github-action"], undefined],
+  ])(
+    "keeps an earlier preset's interval when %s sets aside the later one's trigger",
+    async (_, body, choices) => {
+      following(BOARD_SETTINGS, body, { later: MANUAL, choices });
+      expect((await resolveAt(root)).settings.builds.pollMinutes).toBe(10);
+    },
+  );
+
+  const SITE = "site:\n  start: npm start\n  url: http://localhost:$PORT\n";
+  const REVIEWERS = (agent: string) =>
+    `plugins:\n  build:\n    reviewers:\n      - agent: ${agent}\n        files: [web/**]\n      - agent: acme-reviewer\n        files: [src/**]\n`;
+
+  it.each<[string, string[]]>([
+    ["alone", []],
+    [
+      "beside off: true on the reviewer",
+      [
+        "plugins:",
+        "  build:",
+        "    reviewers:",
+        "      - agent: lunamill-ui-reviewer",
+        "        off: true",
+      ],
+    ],
+  ])(
+    "drops the preset's site and the plugins that need one with site: none %s",
+    async (_, off) => {
+      following(
+        `version: 1\n${SITE}${REVIEWERS("lunamill-ui-reviewer")}  refine:\n    mockups:\n      skill: lunamill-design\n`,
+        ["site: none", ...off],
+      );
+      const { settings, plugins } = await resolveAt(root, {
+        exists: () => true,
+      }).then((r) => ({
+        settings: r.settings,
+        plugins: pluginsOf(r.settings, r.exists).map((p) => p.name),
+      }));
+      expect(settings.sites).toEqual([]);
+      expect(plugins).toContain("acme-reviewer");
+      expect(plugins).not.toContain("lunamill-ui-reviewer");
+      expect(plugins).not.toContain("lunamill-design");
+    },
+  );
+
+  it("drops the site and lunamill-ui-reviewer of a preset for some folders with site: none", async () => {
+    root = repo(own([`{name: ${ACME}, in: apps/web}`], ["site: none"]));
+    install(root, ACME, {
+      "": {
+        settings: `version: 1\n${SITE}${REVIEWERS("lunamill-ui-reviewer")}`,
+      },
+    });
+    const { settings } = await resolveAt(root, { exists: () => true });
+    expect(settings.sites).toEqual([]);
+    expect(settings.plugins.map((p) => p.name)).toEqual(["acme-reviewer"]);
+  });
+
+  it("still refuses a preset's lunamill-ui-reviewer in a repository with no site line", async () => {
+    following(`version: 1\n${REVIEWERS("lunamill-ui-reviewer")}`);
+    expect((await check()).err).toEqual([
+      ".lunamill/config.yaml: site: is required to list lunamill-ui-reviewer",
+    ]);
+  });
+
+  const NO_E2E = ["commands:", "  end-to-end: none"];
+  it.each<[string, string[], string | undefined]>([
+    ["your file", NO_E2E, undefined],
+    ["a later preset", [], ["version: 1", ...NO_E2E, ""].join("\n")],
+  ])(
+    "drops the preset's lunamill-e2e-reviewer with commands.end-to-end: none in %s",
+    async (_, body, later) => {
+      following(
+        `version: 1\ncommands:\n  end-to-end: npx playwright test $FILE\n${REVIEWERS("lunamill-e2e-reviewer")}`,
+        body,
+        { later },
+      );
+      const { settings } = await resolveAt(root, { exists: () => true });
+      expect(settings.commands.endToEnd).toEqual([]);
+      expect(settings.plugins.map((p) => p.name)).toEqual(["acme-reviewer"]);
+    },
+  );
+});
+
+/** The lines of config.yaml that give the key at `path` this value. */
+const block = (path: string, value: string) =>
+  path
+    .split(".")
+    .map(
+      (k, i, all) =>
+        `${"  ".repeat(i)}${k}:${i === all.length - 1 ? ` ${value}` : ""}`,
+    );
+
+describe("turning off what a preset sets", () => {
+  const EVERYTHING = [
+    "version: 1",
+    "specs:",
+    "  type: openspec",
+    "  check: make specs",
+    "commands:",
+    "  before-cloud-session: [make tools]",
+    "  before-commit: [make lint]",
+    "  gate: [make check]",
+    "  test-one: make test",
+    "  end-to-end: make e2e",
+    "  coverage:",
+    "    run: make coverage",
+    "    report: out/lcov.info",
+    "  relock: make lock",
+    "site:",
+    "  start: npm start",
+    "  url: http://localhost:$PORT",
+    "  design-guide: DESIGN.md",
+    "  pages: [/a]",
+    "  widths: [500]",
+    "  hide: [.ad]",
+    "  checks: [contrast]",
+    "cloud:",
+    "  allowed-hosts: [acme.example]",
+    "plugins:",
+    "  refine:",
+    "    refiner: { skill: acme-refine }",
+    "    mockups: { skill: acme-mockups }",
+    "  build:",
+    "    builders: [{ skill: acme-build, labels: [x] }]",
+    "    reviewers: [{ agent: acme-reviewer, files: [src/**] }]",
+    "  test:",
+    "    prover: { skill: acme-prove }",
+    "    reviewers: [{ agent: acme-tester }]",
+    "  conflicts:",
+    "    resolvers: [{ skill: acme-resolve, files: [gen/**] }]",
+    "",
+  ].join("\n");
+  const all = { exists: () => true };
+
+  it.each<[string, string, (s: Settings) => unknown, unknown]>([
+    ...["none", "[]"].flatMap(
+      (v): [string, string, (s: Settings) => unknown, unknown][] => [
+        [
+          "commands.before-cloud-session",
+          v,
+          (s) => s.commands.beforeCloudSession,
+          [],
+        ],
+        ["commands.before-commit", v, (s) => s.commands.beforeCommit, []],
+        ["commands.gate", v, (s) => s.commands.gate, []],
+        ["commands.test-one", v, (s) => s.commands.testOne, []],
+        ["commands.end-to-end", v, (s) => s.commands.endToEnd, []],
+        ["commands.coverage", v, (s) => s.commands.coverage, []],
+        ["commands.relock", v, (s) => s.commands.relock, []],
+        ["site", v, (s) => s.sites, []],
+        ["site.pages", v, (s) => s.sites[0]!.pages, null],
+        ["site.widths", v, (s) => s.sites[0]!.widths, [390, 1280]],
+        ["site.hide", v, (s) => s.sites[0]!.hide, []],
+        ["site.checks", v, (s) => s.sites[0]!.checks, []],
+        ["cloud.allowed-hosts", v, (s) => s.cloud.allowedHosts, []],
+      ],
+    ),
+    ["site.design-guide", "none", (s) => s.sites[0]!.designGuide, null],
+    [
+      "specs.check",
+      "none",
+      (s) => s.specCheck,
+      "npx --no-install openspec validate --all --strict --no-interactive",
+    ],
+  ])("%s: %s leaves none of the preset's", async (path, value, of, off) => {
+    following(EVERYTHING);
+    expect(of((await resolveAt(root, all)).settings)).not.toEqual(off);
+    following(EVERYTHING, block(path, value));
+    expect(of((await resolveAt(root, all)).settings)).toEqual(off);
+  });
+
+  it.each<[string, string, string, string[]]>([
+    ...["none", "[]"].flatMap((v): [string, string, string, string[]][] => [
+      ["plugins.build.builders", v, "builder", []],
+      ["plugins.build.reviewers", v, "reviewer", []],
+      ["plugins.test.reviewers", v, "test-reviewer", []],
+      ["plugins.conflicts.resolvers", v, "resolver", []],
+    ]),
+    ["plugins.refine.mockups", "none", "mockups", []],
+    ["plugins.refine.refiner", "none", "refiner", ["lunamill-refine"]],
+    ["plugins.test.prover", "none", "prover", ["lunamill-mutate"]],
+  ])("%s: %s leaves the role %s with %j", async (path, value, role, names) => {
+    following(EVERYTHING, block(path, value));
+    const r = await resolveAt(root, all);
+    expect(
+      pluginsOf(r.settings, r.exists)
+        .filter((p) => p.role === role)
+        .map((p) => p.name),
+    ).toEqual(names);
+  });
+
+  const PY = `{name: ${LATER}, in: services/*}`;
+  const PYTHON =
+    "version: 1\ncommands:\n  gate: [pytest]\n  relock: poetry lock\nplugins:\n  build:\n    reviewers: [{ agent: py-reviewer, files: [src/**] }]\n";
+
+  it("leaves out what a preset for some folders adds to a setting that is none", async () => {
+    root = repo(
+      own(
+        [PY],
+        [
+          "commands:",
+          "  gate: none",
+          "  relock: none",
+          "plugins:",
+          "  build:",
+          "    reviewers: none",
+        ],
+      ),
+    );
+    install(root, LATER, { "": { settings: PYTHON } });
+    const { settings } = await resolveAt(root, all);
+    expect(settings.commands.gate).toEqual([]);
+    expect(settings.commands.relock).toEqual([]);
+    expect(settings.plugins).toEqual([]);
+  });
+
+  it("adds the commands of a preset for some folders over another preset's none", async () => {
+    root = repo(own([ACME, PY]));
+    install(root, ACME, {
+      "": { settings: "version: 1\ncommands:\n  relock: none\n" },
+    });
+    install(root, LATER, { "": { settings: PYTHON } });
+    expect(
+      (await resolveAt(root, all)).settings.commands.relock.map((c) => c.run),
+    ).toEqual(["poetry lock"]);
+  });
+
+  const WAITS =
+    "version: 1\nmerge:\n  automatic:\n    deny: [infra/**]\n  approval-policies: [{ name: licenses, run: make licenses, files: [a] }]\n";
+  it.each(["none", "[]"])(
+    "refuses merge.automatic.deny as %s over a preset's",
+    async (value) => {
+      following(WAITS, block("merge.automatic.deny", value));
+      expect((await check()).err).toEqual([
+        `.lunamill/config.yaml: merge.automatic.deny: can't be none: ${ACME}'s list always applies`,
+      ]);
+    },
+  );
+
+  it.each(["none", "[]"])(
+    "refuses merge.approval-policies as %s, naming each preset that sets it",
+    async (value) => {
+      following(WAITS, block("merge.approval-policies", value), {
+        later: WAITS,
+      });
+      expect((await check()).err).toEqual([
+        `.lunamill/config.yaml: merge.approval-policies: can't be none: ${ACME}'s and ${LATER}'s lists always apply; turn one off by name, with off: true`,
+      ]);
+    },
+  );
+
+  it.each([
+    ["site", "Write none to turn it off, or take the line out"],
+    ["commands.test-one", "Write none to turn it off, or take the line out"],
+    ["cloud.allowed-hosts", "Write none to turn it off, or take the line out"],
+    [
+      "plugins.refine.mockups",
+      "Write none to turn it off, or take the line out",
+    ],
+    ["specs", "Write none to turn it off, or take the line out"],
+    ["commands", "Take the line out"],
+    ["commands.coverage.run", "Take the line out"],
+  ])("refuses %s left blank over a preset's", async (path, ends) => {
+    following(EVERYTHING, block(path, ""));
+    expect((await check()).err).toEqual([
+      `.lunamill/config.yaml: ${path}: is blank, so ${ACME}'s still applies. ${ends}`,
+    ]);
+  });
+
+  it("names every preset that sets a key left blank", async () => {
+    following(EVERYTHING, block("specs.check", ""), {
+      later: "version: 1\nspecs:\n  check: make other\n",
+    });
+    expect((await check()).err).toEqual([
+      `.lunamill/config.yaml: specs.check: is blank, so ${ACME}'s and ${LATER}'s still apply. Write none to turn it off, or take the line out`,
+    ]);
+  });
+
+  it("accepts an empty block no preset sets anything in", async () => {
+    following("version: 1\npr-review: true\n", ["commands:"]);
+    expect((await check()).code).toBe(0);
+  });
+
+  it.each([
+    "site",
+    "site.pages",
+    "site.design-guide",
+    "cloud.allowed-hosts",
+    "plugins.refine.mockups",
+    "plugins.build.reviewers",
+  ])("refuses %s: none in a preset", async (path) => {
+    root = repo(own([ACME]));
+    lockPin(root, {
+      name: ACME,
+      commit: "1".repeat(40),
+      poller: false,
+      settings: yaml(block(path, "none").join("\n")) as Record<string, unknown>,
+      files: {},
+    });
+    expect((await check()).err).toEqual([
+      `${ACME}: ${path}: none: only .lunamill/config.yaml can turn this off`,
+    ]);
+  });
+
+  it.each<[string, (s: Settings) => unknown, unknown]>([
+    ["commands.test-one", (s) => s.commands.testOne, []],
+    [
+      "specs.check",
+      (s) => s.specCheck,
+      "npx --no-install openspec validate --all --strict --no-interactive",
+    ],
+    ["tickets.board", (s) => s.tickets.board, null],
+  ])("takes a later preset's none for %s", async (path, of, expected) => {
+    following(EVERYTHING + BOARD_SETTINGS.replace("version: 1\n", ""), [], {
+      later: ["version: 1", ...block(path, "none"), ""].join("\n"),
+    });
+    expect(of((await resolveAt(root, all)).settings)).toEqual(expected);
+  });
+});
+
+describe("lunamill config explain over what a line of yours turned off", () => {
+  const lines = async () => (await explain()).out;
+
+  it("prints a setting turned off with none, marked with the preset it is over", async () => {
+    following(
+      `version: 1
+commands:
+  test-one: make test
+  coverage: { run: make coverage, report: out/lcov.info }
+site: { start: npm start, url: "http://localhost:$PORT" }
+cloud:
+  allowed-hosts: [acme.example]
+plugins:
+  refine:
+    mockups: { skill: acme-mockups }
+`,
+      [
+        "commands:",
+        "  test-one: none",
+        "  coverage: none",
+        "  end-to-end: none",
+        "site: none",
+        "cloud:",
+        "  allowed-hosts: none",
+        "plugins:",
+        "  refine:",
+        "    mockups: none",
+      ],
+    );
+    const out = await lines();
+    const over = (key: string, value: string) =>
+      expect(lineOf(out, `${key}:`)).toMatch(
+        new RegExp(`^${key}: ${value} +# over acme/lunamill-config$`),
+      );
+    over("test-one", "none");
+    over("coverage", "none");
+    over("site", "none");
+    over("mockups", "none");
+    over("allowed-hosts", "\\[\\]");
+    expect(lineOf(out, "end-to-end:")).toBe("end-to-end: none");
+  });
+
+  it.each([
+    ["tickets.board", "tickets\\.board"],
+    ["tickets.columns.ready", "tickets\\.columns\\.ready"],
+  ])(
+    "marks the trigger that %s: none took away as the default",
+    async (path, key) => {
+      following(BOARD_SETTINGS, block(path, "none"));
+      expect(lineOf(await lines(), "trigger:")).toMatch(
+        new RegExp(`^trigger: manual +# default, since ${key} is none$`),
+      );
+    },
+  );
+
+  it("prints none of the board's values the preset sets as in effect with tickets.board: none", async () => {
+    following(BOARD_SETTINGS, ["tickets:", "  board: none"]);
+    const out = await lines();
+    expect(lineOf(out, "board:")).toMatch(
+      /^board: none +# over acme\/lunamill-config$/,
+    );
+    expect(lineOf(out, "ready:")).toBeUndefined();
+    expect(lineOf(out, "session:") ?? "").not.toContain("Agent");
+    expect(lineOf(out, "poll-minutes:")).toBeUndefined();
   });
 });

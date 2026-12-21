@@ -68,7 +68,7 @@
       "$ref": "#/definitions/commands"
     },
     "site": {
-      "description": "How Lunamill looks at your website, or a list of sites, one for each web app, each with in.",
+      "description": "How Lunamill looks at your website, or a list of sites, one for each web app, each with in. none turns off a site a preset sets.",
       "anyOf": [
         {
           "$ref": "#/definitions/site"
@@ -77,8 +77,10 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/site"
-          },
-          "minItems": 1
+          }
+        },
+        {
+          "enum": ["none"]
         }
       ]
     },
@@ -386,15 +388,22 @@
           "description": "Which cloud runner runs a session in the cloud. Default: github-actions."
         },
         "allowed-hosts": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "^(?=.{1,253}$)(?:\\*\\.)?(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+(?=[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$",
-            "not": {
-              "pattern": "^(?:\\*\\.com|(?:.*\\.)?github(?:usercontent)?\\.com)$"
+          "description": "The hosts a session in the cloud may reach besides the npm registry, such as repo.packagist.org. A leading *. covers every host under a name. GitHub is never one. Default: none. none, in place of a list, drops every host a preset lists.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(?=.{1,253}$)(?:\\*\\.)?(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+(?=[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$",
+                "not": {
+                  "pattern": "^(?:\\*\\.com|(?:.*\\.)?github(?:usercontent)?\\.com)$"
+                }
+              }
+            },
+            {
+              "enum": ["none"]
             }
-          },
-          "description": "The hosts a session in the cloud may reach besides the npm registry, such as repo.packagist.org. A leading *. covers every host under a name. GitHub is never one. Default: none."
+          ]
         },
         "max-minutes": {
           "$ref": "#/definitions/cloud.max-minutes"
@@ -440,7 +449,7 @@
         "check": {
           "type": "string",
           "minLength": 1,
-          "description": "The command that checks the specs, run from the repository's root with DO_NOT_TRACK=1. Needs type: openspec. Default: npx --no-install openspec validate --all --strict --no-interactive."
+          "description": "The command that checks the specs, run from the repository's root with DO_NOT_TRACK=1. Needs type: openspec. Default: npx --no-install openspec validate --all --strict --no-interactive. none goes back to the default."
         }
       }
     },
@@ -450,52 +459,73 @@
       "additionalProperties": false,
       "properties": {
         "before-cloud-session": {
-          "type": "array",
-          "items": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1
-              },
-              {
-                "$ref": "#/definitions/commands[]"
+          "description": "Commands run before a session in the cloud starts work. none turns it off, such as one a preset sets.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "$ref": "#/definitions/commands[]"
+                  }
+                ]
               }
-            ]
-          },
-          "description": "Commands run before a session in the cloud starts work."
+            },
+            {
+              "enum": ["none"]
+            }
+          ]
         },
         "before-commit": {
-          "type": "array",
-          "items": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1
-              },
-              {
-                "$ref": "#/definitions/commands[]"
+          "description": "Commands run before every commit a session makes. If one fails, the commit is blocked. none turns it off, such as one a preset sets.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "$ref": "#/definitions/commands[]"
+                  }
+                ]
               }
-            ]
-          },
-          "description": "Commands run before every commit a session makes. If one fails, the commit is blocked."
+            },
+            {
+              "enum": ["none"]
+            }
+          ]
         },
         "gate": {
-          "type": "array",
-          "items": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1
-              },
-              {
-                "$ref": "#/definitions/commands[]"
+          "description": "Commands that check a change, run in order before a session reports a task done. none turns it off, such as one a preset sets.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "$ref": "#/definitions/commands[]"
+                  }
+                ]
               }
-            ]
-          },
-          "description": "Commands that check a change, run in order before a session reports a task done."
+            },
+            {
+              "enum": ["none"]
+            }
+          ]
         },
         "test-one": {
-          "description": "Runs one test alone. $FILE is the test's file and $NAME the test's name, empty for the whole file. Or a list of commands, the first whose folder holds the file running it.",
+          "description": "Runs one test alone. $FILE is the test's file and $NAME the test's name, empty for the whole file. Or a list of commands, the first whose folder holds the file running it. none turns it off, such as one a preset sets.",
           "anyOf": [
             {
               "type": "string",
@@ -513,13 +543,12 @@
                     "$ref": "#/definitions/commands[]"
                   }
                 ]
-              },
-              "minItems": 1
+              }
             }
           ]
         },
         "end-to-end": {
-          "description": "Runs one end-to-end spec alone. $FILE is the spec's file. Or a list of commands, the first whose folder holds the file running it.",
+          "description": "Runs one end-to-end spec alone. $FILE is the spec's file. Or a list of commands, the first whose folder holds the file running it. none turns it off, such as one a preset sets.",
           "anyOf": [
             {
               "type": "string",
@@ -537,13 +566,12 @@
                     "$ref": "#/definitions/commands[]"
                   }
                 ]
-              },
-              "minItems": 1
+              }
             }
           ]
         },
         "coverage": {
-          "description": "How coverage is measured, and where its report lands: one command, or a list of them, each in its folders.",
+          "description": "How coverage is measured, and where its report lands: one command, or a list of them, each in its folders. none turns it off, such as one a preset sets.",
           "anyOf": [
             {
               "$ref": "#/definitions/commands.coverage"
@@ -552,13 +580,15 @@
               "type": "array",
               "items": {
                 "$ref": "#/definitions/commands.coverage"
-              },
-              "minItems": 1
+              }
+            },
+            {
+              "enum": ["none"]
             }
           ]
         },
         "relock": {
-          "description": "Rebuilds the package manager's lock files after a conflict in one. Default: npm install. Or a list of commands, each set off by the files it rebuilds.",
+          "description": "Rebuilds the package manager's lock files after a conflict in one. Default: npm install. Or a list of commands, each set off by the files it rebuilds. none turns it off, such as one a preset sets.",
           "anyOf": [
             {
               "type": "string",
@@ -576,8 +606,7 @@
                     "$ref": "#/definitions/commands[]"
                   }
                 ]
-              },
-              "minItems": 1
+              }
             }
           ]
         },
@@ -660,10 +689,26 @@
       "additionalProperties": false,
       "properties": {
         "refiner": {
-          "$ref": "#/definitions/plugins.refine.refiner"
+          "description": "The skill that refines a ticket. none goes back to lunamill-refine.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/plugins.refine.refiner"
+            },
+            {
+              "enum": ["none"]
+            }
+          ]
         },
         "mockups": {
-          "$ref": "#/definitions/plugins.refine.mockups"
+          "description": "The skill that makes pictures when a decision changes the look. none turns it off.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/plugins.refine.mockups"
+            },
+            {
+              "enum": ["none"]
+            }
+          ]
         }
       }
     },
@@ -673,18 +718,32 @@
       "additionalProperties": false,
       "properties": {
         "builders": {
-          "type": "array",
-          "description": "Skills that build a ticket carrying one of their labels.",
-          "items": {
-            "$ref": "#/definitions/plugins.build.builders[]"
-          }
+          "description": "Skills that build a ticket carrying one of their labels. none turns off every one a preset lists.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/plugins.build.builders[]"
+              }
+            },
+            {
+              "enum": ["none"]
+            }
+          ]
         },
         "reviewers": {
-          "type": "array",
-          "description": "Agents considered when a change touches one of their files.",
-          "items": {
-            "$ref": "#/definitions/plugins.build.reviewers[]"
-          }
+          "description": "Agents considered when a change touches one of their files. none turns off every one a preset lists.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/plugins.build.reviewers[]"
+              }
+            },
+            {
+              "enum": ["none"]
+            }
+          ]
         }
       }
     },
@@ -694,14 +753,29 @@
       "additionalProperties": false,
       "properties": {
         "prover": {
-          "$ref": "#/definitions/plugins.test.prover"
+          "description": "The skill that proves a new test can fail. none goes back to lunamill-mutate.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/plugins.test.prover"
+            },
+            {
+              "enum": ["none"]
+            }
+          ]
         },
         "reviewers": {
-          "type": "array",
-          "description": "The whole list of agents that read a change's tests. Default: lunamill-test-reviewer alone.",
-          "items": {
-            "$ref": "#/definitions/plugins.test.reviewers[]"
-          }
+          "description": "The whole list of agents that read a change's tests. Default: lunamill-test-reviewer alone. none runs none of them.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/plugins.test.reviewers[]"
+              }
+            },
+            {
+              "enum": ["none"]
+            }
+          ]
         }
       }
     },
@@ -711,11 +785,18 @@
       "additionalProperties": false,
       "properties": {
         "resolvers": {
-          "type": "array",
-          "description": "Skills that rebuild their files after a conflict, in place of a merge by hand.",
-          "items": {
-            "$ref": "#/definitions/plugins.conflicts.resolvers[]"
-          }
+          "description": "Skills that rebuild their files after a conflict, in place of a merge by hand. none turns off every one a preset lists.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/plugins.conflicts.resolvers[]"
+              }
+            },
+            {
+              "enum": ["none"]
+            }
+          ]
         }
       }
     },
@@ -930,40 +1011,67 @@
         "design-guide": {
           "type": "string",
           "minLength": 1,
-          "description": "A file of your own design rules."
+          "description": "A file of your own design rules. none turns off a preset's."
         },
         "pages": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "description": "The paths to look at. Otherwise from /sitemap.xml, or the home page's links."
+          "description": "The paths to look at. Otherwise from /sitemap.xml, or the home page's links. none drops a preset's.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            {
+              "enum": ["none"]
+            }
+          ]
         },
         "widths": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "description": "The widths, in pixels, each page is shot at. Default: [390, 1280]."
+          "description": "The widths, in pixels, each page is shot at. Default: [390, 1280]. none drops a preset's.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            {
+              "enum": ["none"]
+            }
+          ]
         },
         "hide": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "description": "CSS selectors hidden before every picture, for something that floats."
+          "description": "CSS selectors hidden before every picture, for something that floats. none drops a preset's.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            {
+              "enum": ["none"]
+            }
+          ]
         },
         "checks": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "description": "Your own measuring commands. Each gets one JSON object on its standard input."
+          "description": "Your own measuring commands. Each gets one JSON object on its standard input. none drops a preset's.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            {
+              "enum": ["none"]
+            }
+          ]
         },
         "max-pages": {
           "type": "integer",

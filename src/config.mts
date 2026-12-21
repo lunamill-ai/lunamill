@@ -251,6 +251,9 @@ export type Settings = {
   /** Whether `plugins.test.reviewers` is written. Written, it is the whole
    * list of test reviewers, even when it is empty. */
   testReviewersWritten: boolean;
+  /** Whether `plugins.refine.mockups` is `none`, so a site brings no
+   * mockups skill of Lunamill's either. */
+  mockupsOff: boolean;
   /** The automated review of pull requests, and how many of its rounds a
    * session answers. */
   prReview: { enabled: boolean; rounds: number };
@@ -355,7 +358,7 @@ export const SITE_AGENT = "lunamill-ui-reviewer";
 /** The agent that needs `commands.end-to-end`. */
 export const E2E_AGENT = "lunamill-e2e-reviewer";
 /** The skill that needs `site`. */
-const SITE_SKILL = "lunamill-design";
+export const SITE_SKILL = "lunamill-design";
 /** `commands.relock` where none is written. */
 export const DEFAULT_RELOCK = "npm install";
 export const NO_PLAYWRIGHT = "site needs Playwright: npm install -D playwright";
@@ -437,6 +440,28 @@ export const SETTINGS_KEYS: Record<string, readonly string[]> = {
   rules: Object.keys(RULE_NUMBERS),
 };
 
+/** Whether a value turns its setting off: `none`, or an empty list. */
+export const isOff = (v: unknown): boolean =>
+  v === "none" || (Array.isArray(v) && v.length === 0);
+
+/** The settings only the repository's own file turns off with `none`. */
+export const OWN_OFF: readonly string[] = [
+  "site",
+  ...["design-guide", "pages", "widths", "hide", "checks"].map(
+    (k) => `site.${k}`,
+  ),
+  "cloud.allowed-hosts",
+  ...ROLES.map(rolePath),
+];
+
+/** Whether the setting at `path` takes `none`. */
+export const takesNone = (path: string): boolean =>
+  OWN_OFF.includes(path) ||
+  (/^commands\.[^.]+$/.test(path) && path !== "commands.ignore") ||
+  ["specs", "specs.type", "specs.check", "tickets.board"].includes(path) ||
+  path.startsWith("tickets.fields.") ||
+  (path.startsWith("tickets.columns.") && path !== "tickets.columns.backlog");
+
 function wholeNumber(v: unknown, key: string, fallback: number): number {
   if (v === undefined) return fallback;
   return Number.isInteger(v) && (v as number) > 0
@@ -456,7 +481,7 @@ function parseSite(
     if (typeof o[k] !== "string" || !o[k])
       fail(`${key}.${k}`, "is required when site is written");
   }
-  const guide = o["design-guide"];
+  const guide = o["design-guide"] === "none" ? undefined : o["design-guide"];
   const folders = parseFolders(o.in, `${key}.in`, preset ? null : exists);
   // A guide in the site's own folder is checked in each of them.
   const guides =
@@ -472,7 +497,7 @@ function parseSite(
   )
     fail(`${key}.design-guide`, "must be a file that exists");
   let widths = [390, 1280];
-  if (o.widths !== undefined) {
+  if (o.widths !== undefined && !(isOff(o.widths) && !preset)) {
     if (!Array.isArray(o.widths) || o.widths.length === 0)
       fail(`${key}.widths`, "must be a list of widths in pixels");
     widths = (o.widths as unknown[]).map((w, i) =>
@@ -491,10 +516,13 @@ function parseSite(
     start: o.start as string,
     url: o.url as string,
     designGuide: typeof guide === "string" ? guide : null,
-    pages: o.pages === undefined ? null : strings(o.pages, `${key}.pages`),
+    pages:
+      o.pages === undefined || isOff(o.pages)
+        ? null
+        : strings(o.pages, `${key}.pages`),
     widths,
-    hide: strings(o.hide, `${key}.hide`),
-    checks: strings(o.checks, `${key}.checks`),
+    hide: listOf(o.hide, `${key}.hide`),
+    checks: listOf(o.checks, `${key}.checks`),
     maxPages: wholeNumber(o["max-pages"], `${key}.max-pages`, 4),
     startMinutes: wholeNumber(o["start-minutes"], `${key}.start-minutes`, 5),
     accessibility: acc as Accessibility,
@@ -509,7 +537,7 @@ function parseSites(
   exists: (p: string) => boolean,
   preset: boolean,
 ): Site[] {
-  if (v === undefined) return [];
+  if (v === undefined || (isOff(v) && !preset)) return [];
   if (!Array.isArray(v)) return [parseSite(v, exists, preset, "site")];
   if (v.length === 0) return fail("site", "must list at least one site");
   const sites = v.map((item, i) =>
@@ -652,6 +680,9 @@ function strings(v: unknown, key: string): string[] {
   );
 }
 
+/** A list `none` empties. */
+const listOf = (v: unknown, key: string) => (isOff(v) ? [] : strings(v, key));
+
 const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 /** A host name of two parts or more, or one after `*.`. Its last part starts
  * with a letter, so an IP address, in whatever form a URL reads one, is
@@ -664,7 +695,7 @@ const HOST = new RegExp(
 /** The hosts a cloud session may reach, beside the npm registry. */
 function allowedHosts(v: unknown): string[] {
   const key = "cloud.allowed-hosts";
-  return strings(v, key).map((host, i) => {
+  return listOf(v, key).map((host, i) => {
     if (!HOST.test(host)) fail(`${key}[${i}]`, "must be a host name");
     if (namesGitHub(host))
       throw new SettingsError(
@@ -951,6 +982,7 @@ function plugin(v: unknown, key: string, role: Role): Plugin {
 function pluginsWritten(v: unknown): {
   plugins: Plugin[];
   testReviewersWritten: boolean;
+  mockupsOff: boolean;
 } {
   if (Array.isArray(v))
     fail("plugins", `must be grouped by phase: ${PHASES.join(", ")}`);
@@ -967,7 +999,7 @@ function pluginsWritten(v: unknown): {
     plugins: ROLES.flatMap((role) => {
       const written = at(role);
       const key = rolePath(role);
-      if (written === undefined) return [];
+      if (written === undefined || written === "none") return [];
       if (!ROLE_SHAPE[role].list) return [plugin(written, key, role)];
       if (!Array.isArray(written)) return fail(key, "must be a list");
       // A plugin left out with `off: true` is not used, and its role still
@@ -981,6 +1013,7 @@ function pluginsWritten(v: unknown): {
       });
     }),
     testReviewersWritten: at("test-reviewer") !== undefined,
+    mockupsOff: at("mockups") === "none",
   };
 }
 
@@ -1084,6 +1117,15 @@ function patternsOf(v: unknown, key: string): string[] | null {
   return list;
 }
 
+/** Refuses `none` where a command goes, so it never runs as one. */
+const notNone = (run: unknown, key: string) =>
+  run === "none"
+    ? fail(
+        key,
+        "none turns a setting off, in place of all its commands. Write ./none for a command of that name",
+      )
+    : undefined;
+
 /** One command of a list: text, or an item. */
 function commandOf(
   v: unknown,
@@ -1092,6 +1134,7 @@ function commandOf(
 ): Command {
   if (typeof v === "string") {
     if (!v) fail(key, "must be text");
+    notNone(v, key);
     if (o.coverage) fail(key, "must be a block with run and report");
     return textCommand(v);
   }
@@ -1099,6 +1142,7 @@ function commandOf(
   const item = object(v, key, "commands[]", o.coverage ? ["report"] : []);
   if (typeof item.run !== "string" || !item.run)
     fail(`${key}.run`, "is required");
+  notNone(item.run, `${key}.run`);
   const report = item.report;
   if (report !== undefined && (typeof report !== "string" || !report))
     fail(`${key}.report`, "must be text");
@@ -1121,7 +1165,7 @@ function commandListOf(
     exists: (p: string) => boolean;
   },
 ): Command[] {
-  if (v === undefined) return [];
+  if (v === undefined || isOff(v)) return [];
   const coverage = key === "commands.coverage";
   const each = { coverage, preset: o.preset, exists: o.exists };
   if (!Array.isArray(v)) {
@@ -1137,6 +1181,7 @@ function commandListOf(
           (typeof c[k] !== "string" || !c[k])
         )
           fail(`${key}.${k}`, "is required when commands.coverage is written");
+      notNone(c.run, `${key}.run`);
       return [
         {
           run: (c.run as string | undefined) ?? "",
@@ -1460,7 +1505,10 @@ export function parseSettings(
     ["none", ...Object.keys(built.specs)],
     "none",
   );
-  const specCheckText = command(specsBlock.check, "specs.check");
+  const specCheckText =
+    specsBlock.check === "none"
+      ? null
+      : command(specsBlock.check, "specs.check");
   if (
     specCheckText !== null &&
     specs === "none" &&
@@ -1476,7 +1524,9 @@ export function parseSettings(
 
   const sites = parseSites(top.site, exists, preset);
   const commands = commandsOf(top.commands, preset, exists);
-  const { plugins, testReviewersWritten } = pluginsWritten(top.plugins);
+  const { plugins, testReviewersWritten, mockupsOff } = pluginsWritten(
+    top.plugins,
+  );
   // What an agent of Lunamill's needs comes before its file: the sync
   // writes the file only once the setting is there.
   const lists = (agent: string) =>
@@ -1526,6 +1576,7 @@ export function parseSettings(
     commands,
     plugins,
     testReviewersWritten,
+    mockupsOff,
     prReview: prReviewOf(top["pr-review"]),
     merge: {
       automatic: {
@@ -1939,6 +1990,9 @@ export async function resolveFiles(
         })
       : e;
   }
+  // Init reads settings it has not finished writing.
+  const never = partial ? [] : P.neverRead(settings, resolution, presets);
+  if (never.length) throw new SettingsError(never.join("\n"));
   return {
     settings,
     resolution,
@@ -1969,7 +2023,7 @@ function fromPreset(
   alone: (words: string) => string | null,
 ): SettingsError {
   const words = wordsOf(e);
-  const key = (/^([^:]+): /.exec(words)?.[1] ?? "").replace(/\[\d+\]/g, "");
+  const key = (/^([^:\s]+)/.exec(words)?.[1] ?? "").replace(/\[\d+\]/g, "");
   for (
     let at = key;
     at;
@@ -2253,7 +2307,7 @@ export function pluginsOf(
   const fallback: Record<Role, Plugin[]> = {
     refiner: [builtIn("skill", "lunamill-refine", "refiner")],
     mockups:
-      s.sites.length > 0 && exists(DESIGN_SKILL)
+      s.sites.length > 0 && !s.mockupsOff && exists(DESIGN_SKILL)
         ? [builtIn("skill", SITE_SKILL, "mockups")]
         : [],
     builder: [],
