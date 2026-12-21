@@ -131,18 +131,61 @@ your repository, so it works even when the preset's repository is gone.
 | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | A single value, such as [`rules.small-change-lines`](../reference/config/rules.md#rules)              | The later preset's, unless you [chose](#your-choices) another. Your own file wins over all |
 | A list of commands, such as [`commands.gate`](../reference/config/commands.md#commandsgate)           | One whole list: the later preset's, unless you chose another                               |
-| A list of plugins or [`merge.approval-policies`](../reference/config/merge.md#mergeapproval-policies) | Every one from every list                                                                  |
-| A list of values, such as [`merge.automatic.deny`](../reference/config/merge.md#mergeautomatic)       | Every value, each once                                                                     |
+| A list of plugins or [`merge.approval-policies`](../reference/config/merge.md#mergeapproval-policies) | Every one from every list, unless your own file says `none`                                |
+| A list of values, such as [`merge.automatic.deny`](../reference/config/merge.md#mergeautomatic)       | Every value, each once, unless your own file says `none`                                   |
 | A key that names its tool with `type`, such as [`tickets`](../reference/config/tickets.md#tickets)    | The whole key from one place                                                               |
 | An agent, skill, or policy file a preset ships                                                        | The later preset's, unless you chose another. A file your repository wrote always stays    |
 
 A preset added with `--in` is for its folders only. Its commands run in
 each folder after the ones that apply without it, its paths start at each
-folder, and it can set only commands, sites, plugins, and approval
-policies ([`presets`](../reference/config/presets.md#presets)).
+folder, and [it can set only some keys](../reference/config/presets.md#presets).
 
-To leave out a plugin or an approval policy a preset adds, name it in your
-own file with `off: true`, then sync:
+## Changing what a preset sets
+
+Write the setting in your own `.lunamill/config.yaml`, and run
+`lunamill sync`. Whether your line replaces the preset's or joins it is in
+[How presets combine](#how-presets-combine).
+
+```yaml
+builds:
+  trigger: own-server # a poller you host, where the preset says github-action, a schedule
+```
+
+**A preset's setting that only works with the value you replaced stops
+applying too.** Here that is
+[`builds.poll-minutes`](../reference/config/builds.md#builds), how often the
+schedule runs:
+
+| You write                                                                          | What the preset's config no longer sets                                                                                                                                                        |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`builds.trigger`](../reference/config/builds.md#builds): `own-server` or `manual` | `builds.poll-minutes`                                                                                                                                                                          |
+| [`tickets.board: none`](../reference/config/tickets.md#tickets)                    | [`tickets.columns`](../reference/config/tickets.md#ticketscolumns), the board's [`tickets.fields`](../reference/config/tickets.md#ticketsfields), and `builds.trigger`, which is then `manual` |
+| [`tickets.columns.ready: none`](../reference/config/tickets.md#ticketscolumns)     | `builds.trigger`, which is then `manual`                                                                                                                                                       |
+| [`site: none`](../reference/config/site.md#site)                                   | The agent `lunamill-ui-reviewer` and the skill `lunamill-design`, if it lists them                                                                                                             |
+| [`commands.end-to-end: none`](../reference/config/commands.md#commandsend-to-end)  | The agent `lunamill-e2e-reviewer`, if it lists it                                                                                                                                              |
+
+**It worked when** `lunamill config explain` marks your line `over` the
+preset:
+
+```yaml
+builds:
+  trigger: own-server # over acme/lunamill-config
+```
+
+### Turning a setting off
+
+Write `none` in your own file:
+
+```yaml
+commands:
+  coverage: none
+site: none
+cloud:
+  allowed-hosts: none # drops every host the presets list
+```
+
+To leave out one [plugin](plugins.md) or approval policy and keep the rest,
+name it with `off: true`:
 
 ```yaml
 plugins:
@@ -151,6 +194,28 @@ plugins:
       - agent: acme-security-reviewer
         off: true
 ```
+
+- **`none` drops a whole list,** and you can't list your own values beside
+  it. To drop one host, ask the preset's owner to take it out.
+- **[`merge.automatic.deny`](../reference/config/merge.md#mergeautomatic)
+  can't be `none`,** and neither can
+  [`merge.approval-policies`](../reference/config/merge.md#mergeapproval-policies),
+  whose policies you turn off one at a time. Both say what waits for a
+  person.
+
+### When sync says the poller reads something else
+
+```console
+$ lunamill sync
+.lunamill/config.yaml: tickets.board: is 9, but the poller in acme/lunamill-config reads board 7, so a ticket on yours never starts a build. Take the line out, or set builds.trigger to own-server or manual
+```
+
+Your organization's [poller](../cloud/builds-from-the-board.md#the-poller)
+serves every repository, so it reads these only from the preset:
+`tickets.board`, `tickets.columns.ready`, [`tickets.labels.lunamill`](../reference/config/tickets.md#ticketslabels),
+`builds.max-per-hour`, and `builds.poll-minutes`. With the trigger
+`own-server` or `manual`, it leaves your repository alone, and you can set
+them all.
 
 ## Who can read a preset
 

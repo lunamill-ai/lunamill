@@ -43,6 +43,7 @@ specs:
 ```
 
 - **Default:** the command above, so most repositories leave `check` out.
+- **`check: none`** goes back to the spec tool's own check.
 - **It runs with `DO_NOT_TRACK=1`,** so the spec tool collects no usage
   statistics.
 - **With `specs: none`,** a `check` line fails `lunamill config check`.

@@ -55,7 +55,7 @@ cloud:
   ```
 
 - **A [preset](../../concepts/presets.md#how-presets-combine)'s hosts and
-  yours add up.**
+  yours add up.** `allowed-hosts: none` drops the preset's.
 
 ## `cloud.max-minutes`
 
