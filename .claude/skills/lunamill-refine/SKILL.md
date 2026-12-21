@@ -610,8 +610,8 @@ line, `lunamill-ticket-readiness` included.
    lines, they go back to the reader too.
 
 `refined` and `waiting` print what the ticket has cost after `posted`. Keep
-that figure for the last table. A ticket for which neither printed one shows
-`-` there.
+the first figure, what it used of the subscription, for the last table, which
+shows `-` for a ticket with none.
 
 **Going back to a reader** is a message to the agent that ran, which still
 has what it read. Where the coding agent can't send one, start a new reader
