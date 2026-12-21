@@ -244,6 +244,17 @@ ends with `lunamill skill end dx-first`. It asks nobody and opens no ticket:
 what step 5 would open is a question in the draft. It hands back
 `result: first`, with the draft's path and how many questions it holds.
 
+When the ticket already has a draft comment, it reads the replies as "A later
+run" above does:
+
+- **A reply that says to save:** it does step 8 in the `body.md` of its own
+  folder, and carries on refining from that body, so its result is
+  refinement's.
+- **Any other reply:** it drafts the next round, as above, and says which
+  round it is.
+- **No reply:** it drafts nothing, and says the draft still waits. The session
+  says so too, and posts no comment.
+
 The session that started it does the rest, once its own list of questions is
 answered:
 
@@ -252,7 +263,6 @@ answered:
 
    ```bash
    lunamill ticket comment N --body-file .dx-first/N/comment.md
-   lunamill ticket waiting N
    ```
 
 2. Render `draft.html` and give the owner the page, as step 0 says, with how

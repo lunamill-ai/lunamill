@@ -43,12 +43,14 @@ follow it for your ticket:
 - Step 0's `lunamill plugins refiner` and its `refining` marker.
 - Every command that writes to a ticket or a pull request, `spec` label and
   blocked-by relationships included. Lunamill refuses the ones you run, and
-  you never go around it with the code host's own command or its API.
+  every `lunamill pr` command, and you never go around it with the code
+  host's own command or its API.
 - `lunamill workspace`, whose folders the session gives you.
-- The `lunamill-ticket-readiness` read, and asking the owner anything.
+- The `lunamill-ticket-readiness` read, any agent the mockups skill has read
+  a mockup, and asking the owner anything.
 
-Change no file outside FOLDER, except where a step before refinement names a
-folder of its own. Commit nothing.
+Change no file outside FOLDER, except where a step before refinement or the
+mockups skill names a folder of its own. Commit nothing.
 
 ## What you hand back
 
@@ -56,9 +58,13 @@ Your final message, and nothing else reaches the session. Its first line is
 one of these four, alone:
 
 - **`result: refined`**, when nothing is left for the owner. Then the path of
-  the body, whether the ticket gets the `spec` label, each blocker to record,
-  as "N waits on M" with its reason, and one sentence for the closing comment
-  that says why nothing needed the owner.
+  the body, whether the change is small ("Small changes" in
+  `.lunamill/rules.md`), whether the ticket gets the `spec` label, each
+  blocker to record, as "N waits on M" with its reason, and one sentence for
+  the closing comment that says why nothing needed the owner. Say too when
+  `CLAUDE.md` has a ticket like this one approved another way than by moving
+  its card, and what else you noticed that a user or a maintainer would run
+  into.
 - **`result: questions`**, when something is. Then the same, less the
   closing sentence, and the questions, five at most. For each: the question
   as the owner reads it, its options with the recommended one first, what a

@@ -79,7 +79,7 @@ lunamill skill end lunamill-refine
 
 **A refiner plugin replaces this skill.** Before anything else, run
 `lunamill plugins refiner`. When it prints a skill other
-than `lunamill-refine`, REFINER below, end this skill's run, invoke
+than `lunamill-refine`, REFINER below, and this one was given one ticket, end this skill's run, invoke
 REFINER with the Skill tool, with the
 same ticket and words this one was given, end its run once it returns,
 and stop: the repository
@@ -529,6 +529,9 @@ the body, in a folder of its own. This session gathers the questions, asks
 them once, and runs every command that writes to a ticket. It does not read
 the tickets' code itself: its context has to hold all of them.
 
+Each block of `text` below is a message to send as it stands, layout
+included, with this batch's own tickets and numbers in it.
+
 When step 0 found another refiner, refining several at once is this skill's
 alone, and that one takes one ticket at a time. Say so, invoke nothing, and
 stop:
@@ -597,15 +600,18 @@ line, `lunamill-ticket-readiness` included.
 `result: refined`, without waiting for the others:
 
 1. Write what it handed back: the body with `lunamill ticket edit`, the
-   `spec` label by step 1's rule, and each blocker by step 4's.
-2. Check it, as step 5 says, naming the ticket on the prompt's first line.
+   `spec` label by step 1's rule, and each blocker by step 4's. When another
+   reader's blocker says the opposite, settle which of the two is built
+   first before recording either.
+2. Check it, as step 5 says, unless its reader says it is small, naming the ticket on the prompt's first line.
    Hand the findings back to its reader (below), and read twice at most.
 3. Post the closing comment, whose text is the reader's sentence, with
    `lunamill ticket refined N --before-file`. When it prints `missing:`
    lines, they go back to the reader too.
 
 `refined` and `waiting` print what the ticket has cost after `posted`. Keep
-that figure for the last table.
+that figure for the last table. A ticket for which neither printed one shows
+`-` there.
 
 **Going back to a reader** is a message to the agent that ran, which still
 has what it read. Where the coding agent can't send one, start a new reader
@@ -636,11 +642,12 @@ refinement:
        reached). Run /lunamill-refine 55 once the limit resets.
 ```
 
-The first is `result: split`, which is not asked in the list. The second is a
-reader that ended with none of the four results, with its reason.
+The first is `result: split`, which is not asked in the list: run
+`lunamill ticket waiting N` for it, since it waits on the owner. The second is
+a reader that ended with none of the four results, with its reason.
 
-**5. Ask everything once.** Send the mockups first, each named by its ticket.
-Then ask every reader's questions with `AskUserQuestion`, four to a call,
+**5. Ask everything once.** Send the mockups first, each named by its ticket,
+once any agent the mockups skill has read them has done so. Then ask every reader's questions with `AskUserQuestion`, four to a call,
 ticket by ticket, as step 3 says for one. Each question opens with its ticket
 and its place, "#52 Let shoppers save a cart for later · 1 of 2", then the
 question on its own line.
@@ -683,7 +690,10 @@ To approve one, move its card to Ready, or tell me which to move:
 ```
 
 How to approve follows step 6: where a moved card starts nothing, the last
-lines say to tell a session which to build. Each ticket not refined has its
+lines say to tell a session which to build. A ticket whose reader said it is
+approved another way gets a line of its own that says how, such as "#54
+changes a workflow, so tell a session to build it", and the last lines leave
+it out. What a reader noticed beside its ticket is named after them. Each ticket not refined has its
 line from item 4 here too. When the owner names the ones to move, run
 `lunamill ticket ready N` for each. End the skill's run:
 

@@ -102,7 +102,7 @@ you start, never in a [cloud run](../reference/glossary.md#cloud-run):
   so its cost is that ticket's.
 
 Each hook runs the `lunamill` command, so on a machine without it they
-block every shell command and say how to install it. That includes a
+block every shell command and agent, and say how to install it. That includes a
 session Claude hosts, such as Claude Code on the web. Put this in its
 environment's **Setup script**
 ([Claude's docs](https://code.claude.com/docs/en/cloud-environments)), as
