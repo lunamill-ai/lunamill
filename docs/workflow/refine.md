@@ -51,3 +51,76 @@ session never does either unasked.
 **To add questions,** write them under "Refining: this repository" in
 your `CLAUDE.md`. To refine your own way,
 [name your own refiner](../concepts/plugins.md#refiner).
+
+## Several tickets at once
+
+Name several tickets, and the session refines them side by side and asks
+you everything in one list.
+
+```agent
+/lunamill-refine 51 52 53 54 55
+```
+
+Or let Lunamill take the next ones:
+
+```agent
+/lunamill-refine next 5
+```
+
+`next 5` takes the first five tickets in
+[Backlog](board.md#the-six-states) that aren't
+[waiting on another ticket](tickets.md#tickets-that-wait-on-another).
+With a board they go in its order, top first, and without one, oldest
+first.
+
+The session starts one
+[agent](../reference/glossary.md#agent-reviewer) for each ticket, its
+reader, which reads the ticket and the code it would change and changes
+neither. Five readers run at a time, and the next starts as one finishes.
+
+**What comes back.** A ticket with no decision for you is refined without
+a question. The others bring their questions in one list, each headed by
+its ticket:
+
+```text
+#52 Let shoppers save a cart for later · 1 of 2
+How long is a saved cart kept?
+
+❯ 30 days (Recommended)   The ticket asks for 30 days, and the session cookie already lasts that long
+  90 days                 Carts outlive the sign-in, so a shopper signs in again to see theirs
+  Until they clear it     Nothing is ever removed
+  Other
+```
+
+When you have answered, the session finishes each ticket and says where
+they stand:
+
+```text
+Refined 5 tickets. Each waits for your approval, with its card In refinement.
+
+  #    Questions  Cost
+  #51  0          $0.12
+  #52  2          $0.31
+  #53  1          $0.18
+  #54  0          $0.09
+  #55  0          $0.14
+
+Recorded while refining: #55 waits on #53, so its build starts after #53 merges.
+
+To approve one, move its card to Ready, or tell me which to move:
+"move 51, 54, and 55 to Ready".
+```
+
+Read each ticket, then approve it as you would one. Each ticket's cost
+shows against that ticket in [`lunamill status`](status.md) and on the
+board.
+
+**A ticket the session leaves out** is named with the reason, and the
+rest go on:
+
+| The session says                                          | What you do                                                   |
+| --------------------------------------------------------- | ------------------------------------------------------------- |
+| `#48 is closed`                                           | Nothing.                                                      |
+| `#57 is being refined in another session`                 | Finish it in that session.                                    |
+| `#58 not refined: it would take more than five questions` | Run `/lunamill-refine 58`, which proposes how to split it.    |
+| `#55 not refined: its reader stopped`                     | Run `/lunamill-refine 55`. It stays In refinement until then. |

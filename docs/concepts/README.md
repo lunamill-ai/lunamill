@@ -62,9 +62,8 @@ Never edit a file the sync writes: the next sync puts it back.
   commands your coding agent runs before a commit and around a session.
 
 Your coding agent reads skills, agents, and hooks only from `.claude/`, so
-Lunamill's stay there. Lunamill's config and rules are in `.lunamill/`. A
-repository set up before 0.2.0 has them under `.claude/` until its update
-moves them ([Lunamill's files moved in 0.2.0](../maintain/updating.md#lunamills-files-moved-in-020)).
+those stay there. A repository set up before 0.2.0 has the rest there too,
+until its update moves them ([Lunamill's files moved in 0.2.0](../maintain/updating.md#lunamills-files-moved-in-020)).
 
 ## What the sync copies in
 
@@ -78,11 +77,9 @@ them.
   `/lunamill-build 12`. **An agent** is a reviewer a session launches,
   which reads and reports and changes nothing.
   [Skills and agents](../reference/skills.md) lists each one.
-- **The rules** are the process every session follows: how small a change
-  can be and still skip the heavier steps, how a branch is pushed and
-  reviewed, how many rounds of review a session answers, and what it does
-  with what it noticed. They are in `.lunamill/rules.md`, which one line
-  in `CLAUDE.md` imports.
+- **The rules** are the process every session follows, such as how small a
+  change can be and still skip the heavier steps. They are in
+  `.lunamill/rules.md`, which one line in `CLAUDE.md` imports.
 
 ### Changing the rules
 
@@ -106,24 +103,16 @@ Lunamill's rules look for yours.
 
 ## What you add
 
-Plugins and presets are optional. Specs need nothing turned on, and a
-spec tool that keeps a copy of each is optional.
-
 ### Plugins
 
 A [plugin](plugins.md) is one of your own skills or agents that Lunamill
 calls at a step of the workflow, such as a reviewer for your database
 migrations.
-You name it under [`plugins`](../reference/config/plugins.md#plugins),
-and an update never touches it.
 
 ### Presets
 
 A [preset](presets.md) holds the config several repositories share, such
-as the board and your reviewers, in a folder on your code host. Each
-repository names it under
-[`presets`](../reference/config/presets.md#presets) and keeps only what
-is its own.
+as the board and your reviewers, in a folder on your code host.
 
 ### Specs
 
