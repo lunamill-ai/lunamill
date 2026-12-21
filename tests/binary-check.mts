@@ -194,7 +194,7 @@ try {
   const outside = commands.filter(
     (c) => !/(^|; |\| )(nohup )?lunamill [a-z]/.test(c),
   );
-  if (commands.length !== 7 || outside.length > 0)
+  if (commands.length !== 8 || outside.length > 0)
     fail(
       `a hook entry does not run the machine's lunamill: ${outside.join("; ")}`,
     );
