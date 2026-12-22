@@ -3,7 +3,7 @@
 version: 0.0.0-development
 presets:
   - name: lunamill-ai/lunamill-config
-    commit: c5bf514db9442a772fa38d17d8dabedf2c50d5b2
+    commit: d15f9a8058d0b8d0cbb1b6c727ff2920d36e6f96
     poller: true
     settings:
       tickets:
@@ -21,8 +21,7 @@ presets:
         branch-name: '{ticket}'
       pr-review: true
       builds:
-        trigger: github-action
-        poll-minutes: 10
+        trigger: own-server
     files: {}
 settings-hash: sha256:c23c5bc2ad94fb727e5049f5af0645af120ebd485ff89e123a377f84a1500f29
 npmrc-variables: []
@@ -77,8 +76,8 @@ settings:
     relock: npm install                                                        # default
   # site: off
   builds:
-    trigger: github-action                                                     # lunamill-ai/lunamill-config
-    poll-minutes: 10                                                           # lunamill-ai/lunamill-config
+    trigger: own-server                                                        # lunamill-ai/lunamill-config
+    # poll-minutes: only with trigger github-action
     max-per-hour: 20                                                           # default
   cloud:
     runner: github-actions                                                     # default

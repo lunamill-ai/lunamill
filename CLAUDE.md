@@ -90,12 +90,12 @@ no UI reviewer: `docs-reader`, the one reviewer plugin, reads the docs.
 - **The board** is https://github.com/orgs/lunamill-ai/projects/1, board 1
   of `lunamill-ai`, which owns this repository. The board at
   https://github.com/users/davidbyoung/projects/1 is the repository Lunamill was drawn out of, and no longer this one's.
-- **Builds start from the board.** `builds.trigger` is `github-action`,
+- **Builds start from the board.** `builds.trigger` is `own-server`,
   from the `lunamill-ai/lunamill-config` preset, so a card moved to Ready
-  starts a build in the cloud at the next pass of that repository's
-  `lunamill-poller.yml`. Its schedule says every 10 minutes, but GitHub
-  has run it hours apart. A session still builds a ticket the owner tells
-  it to work.
+  starts a build in the cloud within about a minute. The poller is the
+  organization's, the `poller` component of the App Platform app in
+  `lunamill-ai/lunamill.ai`. A session still builds a ticket the owner
+  tells it to work.
 - **A ticket that changes a file under `.github/workflows/` is built on a
   person's machine**, since a session in the cloud cannot commit one: its
   refinement report says to tell a session to build it, not to move it to
