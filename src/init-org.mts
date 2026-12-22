@@ -41,9 +41,9 @@ import { hasCommand } from "./lib/has-command.mts";
 import { listed } from "./lib/listed.mts";
 import { terminalAsk } from "./lib/prompts.mts";
 import { sameName, STATE_KEYS, type StateKey } from "./lib/work-status.mts";
-import { AGENT_TOKEN, APP_KEY } from "./parts.mts";
+import { AGENT_TOKEN, APP_CLIENT_ID, APP_KEY } from "./parts.mts";
 import { tokenDay, when } from "./lib/token-day.mts";
-import { parsePreset, PRESET_FILE } from "./preset.mts";
+import { CONFIG, parsePreset, PRESET_FILE } from "./preset.mts";
 import { CONTEXT as REVIEW_VERDICT } from "./review-verdict.mts";
 import { RULE, type SecretStep } from "./setup.mts";
 import { PACKAGE } from "./sync.mts";
@@ -76,13 +76,8 @@ export type InitOrgDeps = Terminal & {
   requestKey?: RequestKey;
 };
 
-/** The variable that holds the app's client ID, which the workflows make a
- * run's token from with the key in the secret `APP_KEY` names. */
-export const APP_CLIENT_ID = "LUNAMILL_APP_CLIENT_ID";
-/** The property a repository set up with lunamill has `on`, and the
- * repository that holds the organization's preset and poller. */
+/** The property a repository set up with lunamill has `on`. */
 export const PROPERTY = "lunamill";
-export const CONFIG = "lunamill-config";
 const BOARD_TITLE = "Lunamill";
 /** The two ways to pay for sessions in the cloud, as the question names
  * them. */

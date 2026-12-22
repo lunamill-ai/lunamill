@@ -14,7 +14,9 @@ import {
   presetSettings,
   readConfig,
   serve,
+  served,
   hosted,
+  hostedEach,
   sources,
   selectToStart,
   stamped,
@@ -795,6 +797,49 @@ describe("the poller you host", () => {
     expect(state.reason).toBeNull();
   });
 
+  /** A lock that pins `name`, which holds a poller unless `poller` is
+   * false. */
+  const pinning = (name: string, poller = true, trigger = "own-server") =>
+    lockOf({ trigger }).replace(
+      "presets: []",
+      [
+        "presets:",
+        `  - name: ${name}`,
+        "    commit: 0123456789abcdef0123456789abcdef01234567",
+        ...(poller ? ["    poller: true"] : []),
+        "    settings: {}",
+        "    files: {}",
+      ].join("\n"),
+    );
+
+  it.each(["own-server", "manual"])(
+    "starts nothing where the repository follows its organization's preset, with trigger %s",
+    async (trigger) => {
+      const { d, state, logs, dispatches } = host({
+        lock: pinning("Acme/lunamill-config", true, trigger),
+      });
+
+      await hosted(d, state);
+
+      expect(logs).toEqual([
+        "not polling: acme/widgets follows the preset in acme/lunamill-config, so the poller for acme starts its builds. To host that one, set LUNAMILL_SERVES=acme",
+      ]);
+      expect(dispatches()).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["its organization's preset with no poller", "acme/lunamill-config", false],
+    ["another owner's preset", "globex/lunamill-config", true],
+    ["another preset of its own", "acme/node-preset", true],
+  ])("polls a repository that pins %s", async (_what, name, poller) => {
+    const { d, state, dispatches } = host({ lock: pinning(name, poller) });
+
+    await hosted(d, state);
+
+    expect(dispatches()).toHaveLength(1);
+  });
+
   it("starts a card in the ready column the lock names", async () => {
     const { d, state, dispatches } = host();
 
@@ -1196,7 +1241,9 @@ describe("the poller you host", () => {
       await hosted(d, state);
 
       expect(calls).toEqual([]);
-      expect(logs).toEqual(["not polling: LUNAMILL_BOARD_TOKEN not set"]);
+      expect(logs).toEqual([
+        "not polling: nothing to sign in with. Set LUNAMILL_APP_CLIENT_ID and LUNAMILL_APP_PRIVATE_KEY, or on a personal account LUNAMILL_BOARD_TOKEN",
+      ]);
       expect(state.failuresInARow).toBe(1);
     },
   );
@@ -1208,7 +1255,7 @@ describe("the poller you host", () => {
 
     expect(logs).toEqual([
       "ready-poller started for acme/widgets",
-      "not polling: LUNAMILL_BOARD_TOKEN not set",
+      "not polling: nothing to sign in with. Set LUNAMILL_APP_CLIENT_ID and LUNAMILL_APP_PRIVATE_KEY, or on a personal account LUNAMILL_BOARD_TOKEN",
     ]);
   });
 
@@ -1471,17 +1518,115 @@ describe("a line the poller prints", () => {
 });
 
 describe("the poller's start", () => {
-  it("exits with a message naming LUNAMILL_REPOSITORY when it is not set", () => {
-    const env = { ...process.env };
-    delete env.LUNAMILL_REPOSITORY;
+  const start = (env: Record<string, string>) => {
+    const {
+      LUNAMILL_SERVES: _s,
+      LUNAMILL_REPOSITORY: _r,
+      ...rest
+    } = process.env;
     const r = spawnSync("node", ["src/poller.mts"], {
-      env,
+      env: { ...rest, ...env },
       encoding: "utf8",
       timeout: 5000,
     });
+    return { status: r.status, said: r.stderr.trim() };
+  };
 
-    expect(r.status).toBe(1);
-    expect(r.stdout + r.stderr).toContain("LUNAMILL_REPOSITORY is not set");
+  it("exits, saying what to set, with nothing to serve", () => {
+    expect(start({ LUNAMILL_SERVES: "  " })).toEqual({
+      status: 1,
+      said: "ready-poller not started: LUNAMILL_SERVES is not set. Set it to an organization, such as acme, or to one repository, such as acme/billing.",
+    });
+  });
+
+  it("gives the variable's new name where only the old one is set", () => {
+    expect(start({ LUNAMILL_REPOSITORY: "acme/widgets" })).toEqual({
+      status: 1,
+      said: "ready-poller not started: LUNAMILL_REPOSITORY is now LUNAMILL_SERVES. Set LUNAMILL_SERVES=acme/widgets in its place.",
+    });
+  });
+});
+
+describe("what LUNAMILL_SERVES names", () => {
+  function ask(
+    env: Record<string, string>,
+    answer: Response | Error = new Response("{}", { status: 500 }),
+  ) {
+    const asked: { url: string; auth: string | null }[] = [];
+    const run = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      asked.push({
+        url: String(input),
+        auth: new Headers(init?.headers).get("authorization"),
+      });
+      if (answer instanceof Error) throw answer;
+      return answer;
+    }) as typeof fetch;
+    const { d } = setup({}, env);
+    return { asked, result: served({ ...d, fetch: run }) };
+  }
+  const account = (type: string) =>
+    new Response(JSON.stringify({ type }), { status: 200 });
+
+  it("is one repository, whatever the old variable says, and asks nothing", async () => {
+    const { asked, result } = ask({
+      LUNAMILL_SERVES: "acme/widgets",
+      LUNAMILL_REPOSITORY: "acme/old",
+    });
+
+    expect(await result).toEqual({ repository: "acme/widgets" });
+    expect(asked).toEqual([]);
+  });
+
+  it("is an organization, asked about with the token there is", async () => {
+    const { asked, result } = ask(
+      { LUNAMILL_SERVES: "acme", LUNAMILL_BOARD_TOKEN: "ghp_t" },
+      account("Organization"),
+    );
+
+    expect(await result).toEqual({
+      repository: "acme/lunamill-config",
+      organization: "acme",
+    });
+    expect(asked).toEqual([
+      { url: "https://api.github.com/users/acme", auth: "Bearer ghp_t" },
+    ]);
+  });
+
+  it("is asked about with no sign-in where there is no token", async () => {
+    const { asked, result } = ask(
+      { LUNAMILL_SERVES: "acme" },
+      account("Organization"),
+    );
+    await result;
+
+    expect(asked[0]!.auth).toBeNull();
+  });
+
+  it.each([
+    [
+      "a personal account",
+      account("User"),
+      "sam is a personal account. Set LUNAMILL_SERVES to one repository of it, such as sam/shop.",
+    ],
+    [
+      "a name GitHub does not know",
+      new Response("{}", { status: 404 }),
+      "sam is not an account GitHub knows. Set LUNAMILL_SERVES to an organization, such as acme, or to one repository, such as acme/billing.",
+    ],
+  ])("can't be %s", async (_what, answer, fault) => {
+    expect(await ask({ LUNAMILL_SERVES: "sam" }, answer).result).toEqual({
+      fault,
+    });
+  });
+
+  it.each([
+    ["no answer", new Error("offline")],
+    ["another answer", new Response("{}", { status: 403 })],
+  ])("starts as an organization's with %s", async (_what, answer) => {
+    expect(await ask({ LUNAMILL_SERVES: "acme" }, answer).result).toEqual({
+      repository: "acme/lunamill-config",
+      organization: "acme",
+    });
   });
 });
 
@@ -1811,6 +1956,14 @@ describe("one pass for every repository on an organization's board", () => {
     settings?: Partial<Parameters<typeof onceEach>[0]>;
     token?: string | null;
     env?: Record<string, string>;
+    /** `lunamill-preset.yaml` in the organization's `lunamill-config`, or
+     * what GitHub answers in place of it. Read at each request, so a test
+     * can change it between passes. */
+    preset?: string | Response;
+    /** What GitHub says acme is, or answers in place of it. */
+    account?: "Organization" | "User" | Response;
+    /** The repositories GitHub answers 404 for. */
+    gone?: string[];
   }) {
     const calls: { url: string; body: string }[] = [];
     const board = structuredClone(
@@ -1858,6 +2011,18 @@ describe("one pass for every repository on an organization's board", () => {
           : answer(200, o.pages?.repoPage ?? repoPages[0]);
       }
       const path = /\/contents\/(.+)$/.exec(url)?.[1];
+      if (url === "https://api.github.com/users/acme")
+        return o.account instanceof Response
+          ? o.account.clone()
+          : answer(200, { type: o.account ?? "Organization" });
+      if (o.gone?.includes(repo))
+        return answer(404, { message: "Not Found" }, "Not Found");
+      if (path === "lunamill-preset.yaml") {
+        if (o.preset instanceof Response) return o.preset.clone();
+        return o.preset === undefined
+          ? answer(404, { message: "Not Found" }, "Not Found")
+          : answer(200, { content: Buffer.from(o.preset).toString("base64") });
+      }
       if (
         path === ".claude/lunamill.yaml" ||
         path === ".claude/lunamill.lock"
@@ -2301,6 +2466,346 @@ describe("one pass for every repository on an organization's board", () => {
       expect(o.logs).toEqual([said]);
     },
   );
+
+  describe("the poller an organization hosts", () => {
+    const HOSTED_PRESET = PRESET.filter((l) => !l.includes("poll-minutes"))
+      .join("\n")
+      .replace("github-action", "own-server");
+    /** A lock that pins `preset`'s poller, with `trigger` in effect. */
+    const lock = (
+      trigger = "own-server",
+      preset = "acme/lunamill-config",
+      poller = true,
+    ) =>
+      [
+        "version: 0.3.0",
+        "presets:",
+        `  - name: ${preset}`,
+        "    commit: 0123456789abcdef0123456789abcdef01234567",
+        ...(poller ? ["    poller: true"] : []),
+        "    settings: {}",
+        "    files: {}",
+        "settings:",
+        "  version: 1",
+        "  builds:",
+        `    trigger: ${trigger}`,
+      ].join("\n");
+    const OWN = "version: 1\npresets:\n  - acme/lunamill-config\n";
+    const CONFIG_LINE =
+      'config from lunamill-preset.yaml in acme/lunamill-config on trunk: board 12, ready column "Ready", label "lunamill", 20 builds an hour in each repository';
+
+    /** Each of `repositories` follows acme's preset, unless `over` says
+     * otherwise. */
+    function poller(
+      repositories: string[],
+      over: Partial<Parameters<typeof org>[0]> = {},
+    ) {
+      const answers: Parameters<typeof org>[0] = {
+        ready: repositories,
+        preset: HOSTED_PRESET,
+        ...over,
+        own: {
+          ...Object.fromEntries(repositories.map((r) => [r, OWN])),
+          ...over.own,
+        },
+        lock: {
+          ...Object.fromEntries(repositories.map((r) => [r, lock()])),
+          ...over.lock,
+        },
+      };
+      const o = org(answers);
+      o.d.organization = "acme";
+      const state: State = { failuresInARow: 0, lastHeartbeat: NOW };
+      return { ...o, answers, state, pass: () => hostedEach(o.d, state) };
+    }
+    const started = (repository: string) =>
+      `${repository}: #12 started st_0123456789ab: dispatched lunamill.yml`;
+
+    it("starts the Ready ticket of each repository that follows the preset, on the preset's board", async () => {
+      const o = poller(["acme/web", "acme/api"]);
+
+      await o.pass();
+
+      expect(o.logs).toEqual([
+        CONFIG_LINE,
+        started("acme/web"),
+        started("acme/api"),
+      ]);
+      expect(o.dispatches()).toEqual([
+        ["acme/web", build("trunk")],
+        ["acme/api", build("main")],
+      ]);
+      expect(o.readyReads()).toEqual([
+        { owner: "acme", number: 12, after: null },
+      ]);
+    });
+
+    it("names the organization when it starts, and waits an hour for its first heartbeat", async () => {
+      const o = poller(["acme/web"], { lock: { "acme/web": lock("manual") } });
+      let now = NOW;
+      o.d.now = () => now;
+
+      await serve(o.d, async () => void (now += 30 * 60_000), 3);
+
+      expect(o.logs).toEqual([
+        "ready-poller started for acme",
+        CONFIG_LINE,
+        "acme/web: builds.trigger is manual there, so its tickets are left",
+        "heartbeat: 1 repository with a ticket in Ready",
+      ]);
+    });
+
+    it("counts the repositories in its heartbeat", async () => {
+      const o = poller(["acme/web", "globex/shop"]);
+      o.state.lastHeartbeat = NOW - 60 * 60_000;
+
+      await o.pass();
+
+      expect(o.logs).toContain(
+        "heartbeat: 2 repositories with a ticket in Ready",
+      );
+    });
+
+    it("uses the preset as it is at each pass", async () => {
+      const o = poller([]);
+      await o.pass();
+      await o.pass();
+      o.answers.preset = HOSTED_PRESET.replace("board: 12", "board: 13");
+      await o.pass();
+
+      expect(o.logs).toEqual([
+        CONFIG_LINE,
+        CONFIG_LINE.replace("board 12", "board 13"),
+      ]);
+      expect(o.readyReads().map((r) => r.number)).toEqual([12, 12, 13]);
+    });
+
+    it("never polls by an earlier pass's preset once it can't be read", async () => {
+      const o = poller(["acme/web"]);
+      await o.pass();
+      o.answers.preset = answer(502, { message: "Bad gateway" });
+      await o.pass();
+
+      expect(o.readyReads()).toHaveLength(1);
+      expect(o.logs.at(-1)).toMatch(/^read failed \(1 in a row\): .*502/);
+      expect(o.state.failuresInARow).toBe(1);
+    });
+
+    it("reads past keys and values it does not use", async () => {
+      const o = poller(["acme/web"], {
+        preset: `${HOSTED_PRESET.replace("own-server", "carrier-pigeon")}\nfrom-the-future: 1\nrepository: 7`,
+      });
+
+      await o.pass();
+
+      expect(o.logs).toEqual([CONFIG_LINE, started("acme/web")]);
+    });
+
+    it.each([
+      [
+        "there is no preset",
+        undefined,
+        "no lunamill-preset.yaml in acme/lunamill-config on trunk yet. An owner of acme runs lunamill init --org",
+      ],
+      [
+        "the preset sets no board",
+        "version: 1",
+        "tickets.board is not set in lunamill-preset.yaml in acme/lunamill-config on trunk",
+      ],
+      [
+        "no column is ready",
+        HOSTED_PRESET.replace("ready: Ready", "ready: none"),
+        "lunamill-preset.yaml in acme/lunamill-config on trunk: tickets.columns.ready: no column shows ready, so nothing would start a build: name one, or set builds.trigger to manual",
+      ],
+      [
+        "a setting it uses has a fault",
+        HOSTED_PRESET.replace("board: 12", "board: twelve"),
+        expect.stringMatching(
+          /^lunamill-preset\.yaml in acme\/lunamill-config on trunk: tickets\.board: /,
+        ),
+      ],
+      [
+        "the preset is not YAML",
+        "tickets: [",
+        expect.stringMatching(
+          /^lunamill-preset\.yaml in acme\/lunamill-config on trunk: /,
+        ),
+      ],
+    ])(
+      "polls nothing where %s, and says so once",
+      async (_w, preset, reason) => {
+        const o = poller(["acme/web"], { preset });
+        o.state.failuresInARow = 3;
+
+        await o.pass();
+        await o.pass();
+
+        expect(o.state.reason).toEqual(reason);
+        expect(o.logs).toEqual([`not polling: ${o.state.reason}`]);
+        expect(o.readyReads()).toEqual([]);
+        expect(o.state.failuresInARow).toBe(0);
+      },
+    );
+
+    it("counts a board that can't be read toward the slower retry", async () => {
+      const o = poller([], { ready: answer(502, {}, "Bad Gateway") });
+
+      await o.pass();
+      await o.pass();
+
+      expect(o.state.failuresInARow).toBe(2);
+      expect(o.logs.at(-1)).toMatch(/^read failed \(2 in a row\): /);
+    });
+
+    it.each([
+      [
+        "another owner's, though it follows acme's preset",
+        "globex/shop",
+        lock(),
+        "is not one of acme's repositories, so its tickets are left",
+      ],
+      [
+        "one that follows no preset of acme's",
+        "acme/web",
+        lock("own-server", "globex/lunamill-config"),
+        "follows no preset of acme/lunamill-config, so its tickets are left",
+      ],
+      [
+        "one with no lock",
+        "acme/web",
+        answer(404),
+        "follows no preset of acme/lunamill-config, so its tickets are left",
+      ],
+      [
+        "one a schedule starts",
+        "acme/web",
+        lock("github-action"),
+        "builds.trigger is github-action there, so its tickets are left",
+      ],
+      [
+        "one started by hand",
+        "acme/web",
+        lock("manual"),
+        "builds.trigger is manual there, so its tickets are left",
+      ],
+    ])("leaves %s, and says so once", async (_w, repository, text, line) => {
+      const o = poller([repository], { lock: { [repository]: text } });
+
+      await o.pass();
+      await o.pass();
+
+      expect(o.dispatches()).toEqual([]);
+      expect(o.logs).toEqual([CONFIG_LINE, `${repository}: ${line}`]);
+    });
+
+    it("leaves a repository whose trigger can't be told", async () => {
+      const o = poller(["acme/web"], { own: { "acme/web": answer(500) } });
+
+      await o.pass();
+
+      expect(o.logs.at(-1)).toBe(
+        "acme/web: builds.trigger can't be read there, so its tickets are left",
+      );
+      expect(o.dispatches()).toEqual([]);
+    });
+
+    it("says again why it leaves a repository once the reason changes", async () => {
+      const o = poller(["acme/web"], { lock: { "acme/web": lock("manual") } });
+      await o.pass();
+      o.answers.lock!["acme/web"] = lock("github-action");
+      await o.pass();
+
+      expect(o.logs.slice(1)).toEqual([
+        "acme/web: builds.trigger is manual there, so its tickets are left",
+        "acme/web: builds.trigger is github-action there, so its tickets are left",
+      ]);
+    });
+
+    it("takes a repository's own trigger over its lock's", async () => {
+      const o = poller(["acme/web"], {
+        own: { "acme/web": `${OWN}builds:\n  trigger: own-server\n` },
+        lock: { "acme/web": lock("github-action") },
+      });
+
+      await o.pass();
+
+      expect(o.dispatches()).toHaveLength(1);
+    });
+
+    it("compares the organization's name without regard to case", async () => {
+      const o = poller(["Acme/web"]);
+
+      await o.pass();
+
+      expect(o.dispatches()).toHaveLength(1);
+    });
+
+    it.each([
+      ["a lock it can't read", { lock: { "acme/web": answer(500) } }],
+      ["a lock that is not YAML", { lock: { "acme/web": "presets: [" } }],
+      ["tickets it can't read", { unreachable: ["acme/web"] }],
+      ["a repository GitHub does not show it", { gone: ["acme/web"] }],
+    ])("goes on past %s, and does not count it", async (_w, over) => {
+      const o = poller(["acme/web", "acme/api"], over);
+
+      await o.pass();
+
+      expect(o.logs[1]).toMatch(/^acme\/web: read failed \(1 in a row\): \S/);
+      expect(o.logs[1]).not.toContain("\n");
+      expect(o.logs[2]).toBe(started("acme/api"));
+      expect(o.state.failuresInARow).toBe(0);
+    });
+
+    it("starts each ticket once beside the schedule, over one board", async () => {
+      const triggers = {
+        "acme/web": "own-server",
+        "acme/api": "github-action",
+        "acme/tools": "manual",
+      };
+      const o = poller(Object.keys(triggers), {
+        lock: Object.fromEntries(
+          Object.entries(triggers).map(([r, t]) => [r, lock(t)]),
+        ),
+      });
+
+      await o.pass();
+      const byHosted = o.dispatches().map(([r]) => r);
+      await onceEach(SETTINGS, o.d, "lunamill-preset.yaml");
+      const bySchedule = o
+        .dispatches()
+        .map(([r]) => r)
+        .slice(byHosted.length);
+
+      expect({ byHosted, bySchedule }).toEqual({
+        byHosted: ["acme/web"],
+        bySchedule: ["acme/api"],
+      });
+    });
+
+    it("polls nothing once GitHub says the name is a personal account's, asked again at a pass", async () => {
+      const o = poller(["acme/web"], { account: answer(500) });
+      await o.pass();
+      o.answers.account = "User";
+      await o.pass();
+
+      expect(o.logs).toEqual([
+        CONFIG_LINE,
+        started("acme/web"),
+        "not polling: acme is a personal account. Set LUNAMILL_SERVES to one repository of it, such as acme/shop.",
+      ]);
+    });
+
+    it("polls nothing with nothing to sign in with, and counts it", async () => {
+      const o = poller(["acme/web"], { token: null });
+
+      await o.pass();
+
+      expect(o.logs).toEqual([
+        "not polling: nothing to sign in with. Set LUNAMILL_APP_CLIENT_ID and LUNAMILL_APP_PRIVATE_KEY, or on a personal account LUNAMILL_BOARD_TOKEN",
+      ]);
+      expect(o.state.failuresInARow).toBe(1);
+    });
+  });
 
   describe("lunamill poller --once --preset FILE", () => {
     const from = (

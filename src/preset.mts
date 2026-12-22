@@ -40,6 +40,8 @@ import { APPROVAL_POLICIES, CHOICES_FILE, LOCK_FILE } from "./lib/layout.mts";
 import { newPathOf, newPolicyPaths } from "./lib/old-layout.mts";
 
 export const PRESET_FILE = "lunamill-preset.yaml";
+/** The repository that holds an organization's preset and its poller. */
+export const CONFIG = "lunamill-config";
 export { CHOICES_FILE, LOCK_FILE } from "./lib/layout.mts";
 /** The layer name of the repository's own settings. */
 export const OWN = CONFIG_FILE;
@@ -1243,6 +1245,17 @@ export function pinsOf(
 export function pollerOf(pins: Pinned[]): string | undefined {
   const pin = pins.find((p) => p.poller);
   return pin && parseName(pin.name).repo;
+}
+
+/** Whether a repository that pins `pins` follows its own organization's
+ * preset, so a poller the organization hosts is the one that serves it. A
+ * preset of another owner's is no organization of this repository's. */
+export function followsOrganization(
+  pins: Pinned[],
+  repository: string,
+): boolean {
+  const owner = repository.slice(0, repository.lastIndexOf("/"));
+  return pollerOf(pins)?.toLowerCase() === `${owner}/${CONFIG}`.toLowerCase();
 }
 
 /** What the poller reads from its root preset's settings, or undefined for

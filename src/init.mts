@@ -94,7 +94,7 @@ import {
   writeCredential,
   type MachineState,
 } from "./lib/credentials.mts";
-import { APP_CLIENT_ID, CONFIG, PROPERTY } from "./init-org.mts";
+import { PROPERTY } from "./init-org.mts";
 import {
   accessDay,
   accessNearLine,
@@ -110,6 +110,7 @@ import {
 } from "./lib/token-day.mts";
 import {
   AGENT_TOKEN,
+  APP_CLIENT_ID,
   APP_KEY,
   BOARD_TOKEN,
   BUILD_TOKEN,
@@ -127,6 +128,7 @@ import {
   OWN,
   ownerOf,
   parseName,
+  CONFIG,
   PRESET_FILE,
 } from "./preset.mts";
 import {

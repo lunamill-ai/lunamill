@@ -362,6 +362,45 @@ export async function runToken(o: {
   return { token, slug };
 }
 
+/** What a poller on a server of its own needs, and nothing that changes
+ * code: it reads the board, the settings, and which pull requests are open,
+ * comments on tickets, and starts workflows. */
+export const POLLER_PERMISSIONS = {
+  organization_projects: "read",
+  contents: "read",
+  pull_requests: "read",
+  issues: "write",
+  actions: "write",
+} as const;
+
+/** A poller's token of the app's installation on the owner of `serves`, an
+ * organization or an owner/name, for every repository the installation
+ * covers, and when it ends. */
+export async function pollerToken(o: {
+  fetch: typeof fetch;
+  now: () => number;
+  app: { clientId: string; key: string };
+  serves: string;
+}): Promise<{ token: string; endsAt: number }> {
+  const bearer = appJwt(o.app.clientId, o.app.key, o.now());
+  const installation = o.serves.includes("/")
+    ? await installationOf(o.fetch, bearer, o.serves)
+    : await call<{ id: number }>(o.fetch, {
+        method: "GET",
+        path: `orgs/${o.serves}/installation`,
+        bearer,
+        what: "GitHub did not say where the app is installed",
+      });
+  const made = await call<{ token: string; expires_at: string }>(o.fetch, {
+    method: "POST",
+    path: `app/installations/${installation.id}/access_tokens`,
+    bearer,
+    body: { permissions: POLLER_PERMISSIONS },
+    what: "GitHub gave the app no token",
+  });
+  return { token: made.token, endsAt: Date.parse(made.expires_at) };
+}
+
 /** What a token may do in a repository that is not the run's own. */
 export const ACROSS_PERMISSIONS = {
   read: { contents: "read", pull_requests: "read", issues: "read" },
