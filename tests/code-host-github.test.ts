@@ -11,7 +11,11 @@ import {
 } from "../src/code-host/github.mts";
 import type { Reply } from "../src/code-host/github-app.mts";
 import { organizationHosts } from "../src/code-host/index.mts";
-import { NoRulesError, NotSignedInError } from "../src/code-host/types.mts";
+import {
+  FilesDifferError,
+  NoRulesError,
+  NotSignedInError,
+} from "../src/code-host/types.mts";
 import { GhError } from "../src/lib/gh.mts";
 import { NotFoundError } from "../src/tickets/types.mts";
 import { fetchTransport, ghTransport } from "../src/tickets/transport.mts";
@@ -2260,5 +2264,112 @@ describe("a pull request's history", () => {
       attempt: 1,
       conclusion: "failure",
     });
+  });
+});
+
+describe("a commit made on GitHub, which signs it", () => {
+  const FILES = [
+    { path: "bin/run.sh", mode: "100755", content: Buffer.from("#!/bin/sh\n") },
+    { path: "logo.png", mode: "100644", content: Buffer.from([0xff, 0, 0xfe]) },
+    { path: "gone.md", mode: "100644", content: null },
+  ];
+  const COMMIT = {
+    branch: "lunamill-update/lunamill-0.3.0",
+    parent: "parent1",
+    baseTree: "tree1",
+    message: "Update Lunamill to 0.3.0",
+    files: FILES,
+    tree: "tree2",
+  };
+  const making = (routes: [RegExp, unknown | (() => unknown)][] = []) => {
+    let blob = 0;
+    const gh = recordingGh([
+      ...routes,
+      [/git\/blobs/, () => ({ sha: `blob${++blob}` })],
+      [/git\/trees/, { sha: "tree2" }],
+      [/git\/commits/, { sha: "commit2" }],
+      [/git\/refs/, {}],
+    ]);
+    const p = githubCodeHost({
+      transport: ghTransport(gh.run),
+      repository: REPO,
+    });
+    return {
+      make: () => p.makeCommit(COMMIT),
+      calls: () =>
+        gh.calls.map(({ line, input }) => [
+          line.replace(/^api (?:-X )?/, "").replace(/ --input .*/, ""),
+          input,
+        ]),
+    };
+  };
+
+  it("sends each file's bytes, a tree over the parent's, the commit with no author, and the branch, in order", async () => {
+    const { make, calls } = making();
+
+    expect(await make()).toBe("commit2");
+    expect(calls()).toEqual([
+      [
+        "POST repos/acme/widgets/git/blobs",
+        { content: "IyEvYmluL3NoCg==", encoding: "base64" },
+      ],
+      [
+        "POST repos/acme/widgets/git/blobs",
+        { content: "/wD+", encoding: "base64" },
+      ],
+      [
+        "POST repos/acme/widgets/git/trees",
+        {
+          base_tree: "tree1",
+          tree: [
+            { path: "bin/run.sh", mode: "100755", type: "blob", sha: "blob1" },
+            { path: "logo.png", mode: "100644", type: "blob", sha: "blob2" },
+            { path: "gone.md", mode: "100644", type: "blob", sha: null },
+          ],
+        },
+      ],
+      [
+        "POST repos/acme/widgets/git/commits",
+        {
+          message: "Update Lunamill to 0.3.0",
+          tree: "tree2",
+          parents: ["parent1"],
+        },
+      ],
+      [
+        "POST repos/acme/widgets/git/refs",
+        { ref: "refs/heads/lunamill-update/lunamill-0.3.0", sha: "commit2" },
+      ],
+    ]);
+  });
+
+  it("makes no commit and no branch when the files GitHub holds are not the ones given", async () => {
+    const { make, calls } = making([[/git\/trees/, { sha: "another" }]]);
+
+    await expect(make()).rejects.toBeInstanceOf(FilesDifferError);
+    expect(calls().at(-1)![0]).toBe("POST repos/acme/widgets/git/trees");
+  });
+
+  it("moves a branch that is already there to the new commit", async () => {
+    const { make, calls } = making([
+      [
+        /POST \S+git\/refs/,
+        new Error("gh: Reference already exists (HTTP 422)"),
+      ],
+    ]);
+
+    await make();
+    expect(calls().at(-1)).toEqual([
+      "PATCH repos/acme/widgets/git/refs/heads/lunamill-update/lunamill-0.3.0",
+      { sha: "commit2", force: true },
+    ]);
+  });
+
+  it("throws any other error on the branch as it came, and moves nothing", async () => {
+    const refused = new Error("gh: Forbidden (HTTP 403)");
+    const { make, calls } = making([[/POST \S+git\/refs/, refused]]);
+
+    await expect(make()).rejects.toBe(refused);
+    expect(calls().at(-1)![0]).toBe("POST repos/acme/widgets/git/refs");
   });
 });

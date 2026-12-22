@@ -17,7 +17,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { CodeHost } from "./code-host/types.mts";
+import type { CodeHost, CommitFile } from "./code-host/types.mts";
 import { CONFIG_FILE, type Settings } from "./config.mts";
 import {
   branchDeps,
@@ -28,6 +28,7 @@ import {
 import { PresetError } from "./preset.mts";
 import type { PinMove } from "./preset-fetch.mts";
 import { POLLER_FILE } from "./workflow-files.mts";
+import { answerOf } from "./tickets/transport.mts";
 import * as say from "./lib/output.mts";
 import { LOCK_FILE } from "./lib/layout.mts";
 import { selfCommand } from "./lib/package-root.mts";
@@ -73,6 +74,12 @@ export type UpdateDeps = {
    * gives what it printed. */
   sync: (version: string | null) => Promise<{ code: number; lines: string[] }>;
   git: (args: string[]) => string;
+  /** The same, for a file's bytes, which text would alter. */
+  gitBytes: (args: string[]) => Buffer;
+  /** Whether it acts as an organization's App, whose commits the code host
+   * makes and signs. */
+  asApp: boolean;
+  makeCommit: CodeHost["makeCommit"];
   defaultBranch: () => Promise<string>;
   /** The name of the repository's remote in the checkout. */
   remote: () => Promise<string>;
@@ -244,7 +251,10 @@ async function byHand(d: UpdateDeps): Promise<number> {
   return 0;
 }
 
-type Opening = Pick<UpdateDeps, "git" | "pulls" | "releaseNotes" | "out">;
+type Opening = Pick<
+  UpdateDeps,
+  "git" | "gitBytes" | "asApp" | "makeCommit" | "pulls" | "releaseNotes" | "out"
+>;
 
 /** Whether the unit's branch had a pull request before, which it says. */
 async function openedBefore(d: Opening, unit: Unit): Promise<boolean> {
@@ -282,13 +292,79 @@ const baseOf = async (
   remote: await d.remote(),
 });
 
-/** Commits the working tree on the unit's branch, pushes it, opens its
- * pull request into `base`, closes an older one for the same thing, and
- * leaves the checkout off the branch. */
-async function open(d: Opening, unit: Unit, base: Base, body: string) {
+/** What the checkout's newest commit changed since `parent`. */
+function filesSince(d: Opening, parent: string): CommitFile[] {
+  // `:OLDMODE MODE OLDID ID STATUS`, then the path, each ended by a NUL. A
+  // move is a deletion and an addition.
+  const raw = d
+    .git(["diff-tree", "-r", "--no-renames", "--raw", "-z", parent, "HEAD"])
+    .split("\0");
+  const files: CommitFile[] = [];
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const [, mode, , id, status] = raw[i]!.split(" ");
+    files.push(
+      status === "D"
+        ? { path: raw[i + 1]!, mode: "100644", content: null }
+        : {
+            path: raw[i + 1]!,
+            mode: mode!,
+            content: d.gitBytes(["cat-file", "blob", id!]),
+          },
+    );
+  }
+  return files;
+}
+
+/** Makes the checkout's newest commit again on the code host, on the
+ * unit's branch, and gives why it could not, or null. */
+async function commitOnHost(
+  d: Opening,
+  unit: Unit,
+  base: Base,
+): Promise<string | null> {
+  const id = (what: string) => d.git(["rev-parse", what]).trim();
+  const parent = id(`${base.remote}/${base.branch}`);
+  const commit = {
+    branch: unit.branch,
+    parent,
+    baseTree: id(`${parent}^{tree}`),
+    message: unit.title,
+    files: filesSince(d, parent),
+    tree: id("HEAD^{tree}"),
+  };
+  try {
+    await d.makeCommit(commit);
+    return null;
+  } catch (e) {
+    return answerOf(e);
+  }
+}
+
+/** Commits the working tree on the unit's branch, on the code host as the
+ * App or else with git and a push, opens its pull request into `base`,
+ * closes an older one for the same thing, and leaves the checkout off the
+ * branch. False, once it has said why, when the code host refused the
+ * commit. */
+async function open(
+  d: Opening,
+  unit: Unit,
+  base: Base,
+  body: string,
+): Promise<boolean> {
+  const leave = () =>
+    d.git(["switch", "--detach", `${base.remote}/${base.branch}`]);
   d.git(["add", "-A"]);
   d.git(["commit", "-m", unit.title]);
-  d.git(["push", "-u", base.remote, unit.branch]);
+  if (d.asApp) {
+    const why = await commitOnHost(d, unit, base);
+    if (why !== null) {
+      d.out(
+        say.text(`✗ The commit for ${unit.title} could not be made: ${why}`),
+      );
+      leave();
+      return false;
+    }
+  } else d.git(["push", "-u", base.remote, unit.branch]);
   const number = await d.pulls.create({
     title: unit.title,
     head: unit.branch,
@@ -303,7 +379,8 @@ async function open(d: Opening, unit: Unit, base: Base, body: string) {
     await d.pulls.comment(pull.number, `Superseded by #${number}.`);
     await d.pulls.close(pull.number);
   }
-  d.git(["switch", "--detach", `${base.remote}/${base.branch}`]);
+  leave();
+  return true;
 }
 
 async function asPullRequests(d: UpdateDeps): Promise<number> {
@@ -338,7 +415,7 @@ async function asPullRequests(d: UpdateDeps): Promise<number> {
     const body = unit.moves.length
       ? (await d.presets.changes(ref)).join("\n")
       : factoryBody(d, unit);
-    await open(d, unit, base, body);
+    if (!(await open(d, unit, base, body))) refused = true;
   }
   for (const l of unread) d.out(say.text(l));
   return refused ? 1 : 0;
@@ -424,8 +501,7 @@ export async function updatePoller(
   d.git(["fetch", base.remote, base.branch]);
   d.git(["switch", "-C", unit.branch, `${base.remote}/${base.branch}`]);
   rewrite();
-  await open(d, unit, base, factoryBody(d, unit));
-  return 0;
+  return (await open(d, unit, base, factoryBody(d, unit))) ? 0 : 1;
 }
 
 /** The repository an organization's poller is in: the one a workflow's run
@@ -517,6 +593,10 @@ export async function run(argv: string[]): Promise<number> {
       return tag.replace(/^v/, "");
     },
     git,
+    gitBytes: (args: string[]) =>
+      execFileSync("git", args, { cwd: root, maxBuffer: 100 * 1024 * 1024 }),
+    asApp: Boolean(process.env.LUNAMILL_APP_SLUG),
+    makeCommit: host.makeCommit,
     defaultBranch: () =>
       needDefaultBranch({
         ...branchDeps(root),

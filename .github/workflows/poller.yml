@@ -108,8 +108,8 @@ jobs:
           permission-workflows: write
           permission-pull-requests: write
 
-      # The app's token, so the push of the update's branch is the app's:
-      # the workflow's own may not change a workflow's file.
+      # Git fetches with the token the checkout stores. The update's branch
+      # is made with GH_TOKEN, not with git.
       - name: Checkout the default branch
         uses: actions/checkout@v7
         with:
@@ -121,9 +121,9 @@ jobs:
       - name: Open the pull request
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          LUNAMILL_APP_SLUG: ${{ steps.app.outputs.app-slug }}
         run: |
-          id="$(gh api "/users/$APP_SLUG[bot]" --jq .id)"
-          git config --global user.name "$APP_SLUG[bot]"
-          git config --global user.email "$id+$APP_SLUG[bot]@users.noreply.github.com"
+          id="$(gh api "/users/$LUNAMILL_APP_SLUG[bot]" --jq .id)"
+          git config --global user.name "$LUNAMILL_APP_SLUG[bot]"
+          git config --global user.email "$id+$LUNAMILL_APP_SLUG[bot]@users.noreply.github.com"
           lunamill update --pull-requests

@@ -209,11 +209,15 @@ has the rest.
 
 ### Signed commits on Lunamill's updates
 
-Without a key, the commits of Lunamill's update pull requests are
-unsigned. `lunamill init` makes and stores one when you check "Signed
-commits on Lunamill's updates", and adds its public half to your account
-when the updates' token is yours. An organization's App can't sign, so
-skip this there. By hand:
+In an organization there is nothing to set up. The App makes each
+update's commit on GitHub, which signs it, so it shows as "Verified" and
+passes a rule that requires signed commits.
+
+On a personal account, the commits of Lunamill's update pull requests are
+unsigned without a key, and a rule that requires signed commits then
+blocks every update. `lunamill init` makes and stores a key when you
+check "Signed commits on Lunamill's updates", and adds its public half to
+your account when the updates' token is yours. By hand:
 
 ```bash
 ssh-keygen -t ed25519 -N "" -C "lunamill updates" -f lunamill-signing-key

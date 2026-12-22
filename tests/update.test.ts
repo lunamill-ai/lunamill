@@ -72,6 +72,13 @@ type Setup = {
   remote?: string | Error;
 };
 
+/** Not the App: git commits and pushes. */
+const withoutApp = {
+  asApp: false,
+  gitBytes: () => expect.fail("read a file's bytes"),
+  makeCommit: () => expect.fail("made a commit on the code host"),
+};
+
 function update(o: Setup = {}) {
   const out: string[] = [];
   const looks: string[] = [];
@@ -131,6 +138,7 @@ function update(o: Setup = {}) {
       calls.push(`git ${args.join(" ")}`);
       return args[0] === "status" ? (o.status ?? "") : "";
     },
+    ...withoutApp,
     defaultBranch: async () => "main",
     remote: async () => {
       if (o.remote instanceof Error) throw o.remote;
@@ -556,6 +564,7 @@ describe("lunamill update, where an organization's poller is", () => {
           ? " M .github/workflows/lunamill-poller.yml\n"
           : "";
       },
+      ...withoutApp,
       defaultBranch: async () => "main",
       remote: async () => o.remote ?? "origin",
       pulls: {

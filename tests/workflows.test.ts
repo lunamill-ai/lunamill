@@ -2104,7 +2104,7 @@ describe("a token of the organization's app, where its key reaches the run", () 
     expect(token({}, {})).toBe("the workflow's");
   });
 
-  it("checks the updates' job out again with the app's token before it pushes, and cleans nothing Lunamill's install left", () => {
+  it("checks the updates' job out again with the app's token before the update, and cleans nothing Lunamill's install left", () => {
     const job = jobs.updates!;
     const again = step(job, AGAIN);
     expect(again.uses).toBe("actions/checkout@v7");
@@ -2121,14 +2121,17 @@ describe("a token of the organization's app, where its key reaches the run", () 
     );
   });
 
-  it("commits an update as the app's bot, and signs nothing, whatever the signing key holds", () => {
+  it("tells the update which app it acts as, and signs nothing itself, whatever the signing key holds", () => {
     const open = step(jobs.updates!, "Open the pull requests");
-    expect(open.env!.APP_SLUG).toBe("${{ steps.app.outputs.app-slug }}");
+    expect(open.env!.LUNAMILL_APP_SLUG).toBe(
+      "${{ steps.app.outputs.app-slug }}",
+    );
+    expect(open.run).not.toMatch(/\bAPP_SLUG\b/);
     const { dir, calls } = sandbox({ gh: "echo 4242", git: "", lunamill: "" });
 
     const r = runScript(open.run!, dir, {
       GH_TOKEN: "ghs_app",
-      APP_SLUG: "lunamill-acme",
+      LUNAMILL_APP_SLUG: "lunamill-acme",
       SIGNING_KEY_INPUT: "PRIVATE KEY",
     });
     expect(r.status).toBe(0);
@@ -3411,7 +3414,7 @@ describe("poller.yml, which an organization's lunamill-poller.yml calls", () => 
     expect(calls()).toEqual([]);
   });
 
-  it("checks out with the app's token, so the update's branch is pushed as the app", () => {
+  it("checks out with the app's token, which git fetches with", () => {
     const job = jobs.updates!;
     expect(step(job, "Checkout the default branch").with).toEqual({
       "fetch-depth": 0,
@@ -3426,16 +3429,16 @@ describe("poller.yml, which an organization's lunamill-poller.yml calls", () => 
     });
   });
 
-  it("commits as the app's bot, then opens the update's pull request with the app's token", () => {
+  it("tells the update which app it acts as, then opens its pull request with the app's token", () => {
     const open = step(jobs.updates!, "Open the pull request");
     expect(open.env).toEqual({
       GH_TOKEN: TOKEN,
-      APP_SLUG: "${{ steps.app.outputs.app-slug }}",
+      LUNAMILL_APP_SLUG: "${{ steps.app.outputs.app-slug }}",
     });
     const { dir, calls } = sandbox({ gh: "echo 4242", git: "", lunamill: "" });
 
     const r = runScript(open.run!, dir, {
-      APP_SLUG: "lunamill-acme",
+      LUNAMILL_APP_SLUG: "lunamill-acme",
     });
     expect(r.status).toBe(0);
     expect(calls()).toEqual([
