@@ -24,7 +24,12 @@ import {
   type Clock,
   type Listen,
 } from "./github-app.mts";
-import { NeedsScopeError, NoRulesError, NotSignedInError } from "./types.mts";
+import {
+  FilesDifferError,
+  NeedsScopeError,
+  NoRulesError,
+  NotSignedInError,
+} from "./types.mts";
 import type {
   CheckRun,
   CodeHost,
@@ -681,6 +686,42 @@ export function githubCodeHost(o: {
         fields: pull,
       });
       return made.number;
+    },
+    async makeCommit({ branch, parent, baseTree, message, files, tree }) {
+      const make = async (what: string, body: unknown) =>
+        (await t.rest<{ sha: string }>("POST", `${API}/git/${what}`, { body }))
+          .sha;
+      // One call after another: GitHub limits bursts of writes.
+      const entries = [];
+      for (const { path, mode, content } of files)
+        entries.push({
+          path,
+          mode,
+          type: "blob",
+          sha:
+            content &&
+            (await make("blobs", {
+              content: content.toString("base64"),
+              encoding: "base64",
+            })),
+        });
+      const made = await make("trees", { base_tree: baseTree, tree: entries });
+      if (made !== tree)
+        throw new FilesDifferError(
+          "its files on GitHub do not match those written here",
+        );
+      // An author or a committer here would leave the commit unsigned.
+      const sha = await make("commits", { message, tree, parents: [parent] });
+      try {
+        await make("refs", { ref: `refs/heads/${branch}`, sha });
+      } catch (error) {
+        // GitHub answers 422 for a rule that refuses the branch too.
+        if (!/Reference already exists/i.test(String(error))) throw error;
+        await t.rest("PATCH", `${API}/git/refs/heads/${branch}`, {
+          body: { sha, force: true },
+        });
+      }
+      return sha;
     },
     async close(pull) {
       await t.rest("PATCH", `${API}/pulls/${pull}`, {

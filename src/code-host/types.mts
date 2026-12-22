@@ -162,6 +162,11 @@ export type CodeHost = {
    * host's own words when the head has nothing the base lacks, or already
    * has an open pull request. */
   create(pull: NewPull): Promise<number>;
+  /** Makes a commit on the code host and gives its ID. The code host
+   * signs it where it signs an app's own commits. The branch is made, or
+   * moved to the commit, whatever it held. Rejects with FilesDifferError,
+   * and makes neither, when the files it would hold are not `tree`'s. */
+  makeCommit(commit: NewCommit): Promise<string>;
   /** Closes a pull request without merging it. */
   close(pull: number): Promise<void>;
   /** The tag of the newest release of a repository on this code host, as
@@ -364,6 +369,27 @@ export type CodeHost = {
   addSigningKey(title: string, publicKey: string): Promise<void>;
 };
 
+/** A file a commit adds, rewrites, or deletes. */
+export type CommitFile = {
+  path: string;
+  /** Its mode as git writes it, such as `100755` for a program. */
+  mode: string;
+  /** Its bytes, or null for a file the commit deletes. */
+  content: Buffer | null;
+};
+
+/** A commit for the code host to make. */
+export type NewCommit = {
+  branch: string;
+  /** The ID of the commit it follows, and of that commit's tree. */
+  parent: string;
+  baseTree: string;
+  message: string;
+  files: CommitFile[];
+  /** The ID git gives the tree of the finished commit. */
+  tree: string;
+};
+
 /** Where a required status comes from: `runner`, the account the runner's
  * own token posts as. */
 export type StatusSource = "runner";
@@ -520,6 +546,15 @@ export type OrganizationHost = {
 /** What a token for Lunamill's jobs may need to do: push a branch,
  * change a workflow's file, and write the board. */
 export type TokenNeed = "push" | "workflows" | "board";
+
+/** The files the code host holds for a commit are not the ones it was
+ * sent. Its message says so of the commit, in a few words. */
+export class FilesDifferError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "FilesDifferError";
+  }
+}
 
 /** The code host's CLI is signed in as nobody, or its sign-in is
  * refused. */

@@ -4,6 +4,7 @@
 // token, for the poller, which runs with no `gh` and no install. A failed
 // call rejects, so a failed read is never mistaken for an empty answer.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { STATUS_CODES } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Gh } from "../lib/gh.mts";
@@ -58,6 +59,19 @@ export function statusOf(error: unknown): number | null {
   if (error instanceof HttpError) return error.status;
   const match = /HTTP (\d{3})\b/.exec(String(error));
   return match ? Number(match[1]) : null;
+}
+
+/** What went wrong with a call, in a few words: `GitHub answered 502 Bad
+ * Gateway`, or the error's last line when no answer came. */
+export function answerOf(error: unknown): string {
+  const status = statusOf(error);
+  const text = error instanceof Error ? error.message : String(error);
+  if (status === null) return text.trimEnd().split("\n").at(-1)!;
+  const said =
+    error instanceof HttpError
+      ? error.reason
+      : /\bgh: (.+?) \(HTTP \d{3}\)/.exec(text)?.[1];
+  return `GitHub answered ${status} ${said || STATUS_CODES[status] || ""}`.trimEnd();
 }
 
 function ghFields(fields: Fields): string[] {

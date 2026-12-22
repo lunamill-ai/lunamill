@@ -269,6 +269,10 @@ export function memoryCodeHost(
       called("close", String(n));
       get(n).state = "closed";
     },
+    async makeCommit({ branch, message }) {
+      called("makeCommit", branch, message);
+      return `commit${nextId++}`;
+    },
     async newestRelease(repository) {
       called("newestRelease", repository);
       return options.releases?.[repository] ?? null;

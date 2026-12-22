@@ -74,7 +74,7 @@ keep working, since they sign in with another key.
 The App's tokens reach only the repositories it is installed on, and a
 [session](../reference/glossary.md#session)'s token can't change a workflow file or a repository's
 properties. A build's commits are unsigned, so GitHub shows no "Verified"
-on them.
+on them. An update's commit is signed by GitHub.
 
 ## Limits that come from GitHub
 

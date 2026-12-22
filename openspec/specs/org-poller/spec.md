@@ -96,6 +96,15 @@ Lunamill SHALL behave as this line says: When a repository's own config sets `ti
 - **WHEN** a repository's own config sets `tickets.board: none` or `tickets.columns.ready: none` and no `builds.trigger`
 - **THEN** `lunamill poller --once --preset FILE` starts none of its tickets and logs the line "A repository that sets its own trigger" gives, with `manual`.
 
+### Requirement: The poller's update is made on GitHub
+
+Lunamill SHALL behave as this line says: When `poller.yml`'s update job runs, its step gives `lunamill update --pull-requests` the App's slug as `LUNAMILL_APP_SLUG`, so the commit of the pull request that raises `lunamill-poller.yml` is made on GitHub as the `updates` requirements from "The App's commit is made on GitHub" to "What a commit made on GitHub prints" say.
+
+#### Scenario: The poller's update is made on GitHub
+
+- **WHEN** `poller.yml`'s update job runs
+- **THEN** its step gives `lunamill update --pull-requests` the App's slug as `LUNAMILL_APP_SLUG`, so the commit of the pull request that raises `lunamill-poller.yml` is made on GitHub as the `updates` requirements from "The App's commit is made on GitHub" to "What a commit made on GitHub prints" say.
+
 ### Requirement: The hosted poller for an organization
 
 Lunamill SHALL behave as the scenario below says, in the Spec line's own words.
