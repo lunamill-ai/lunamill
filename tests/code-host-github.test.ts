@@ -1860,6 +1860,9 @@ describe("an organization, on GitHub", () => {
   });
 
   it("gives the page that lists the organization's apps", () => {
+    expect(org([]).o.appPage("lunamill-acme")).toBe(
+      "https://github.com/organizations/acme/settings/apps/lunamill-acme",
+    );
     expect(org([]).o.appsPage()).toBe(
       "https://github.com/organizations/acme/settings/apps",
     );
