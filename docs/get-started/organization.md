@@ -30,8 +30,12 @@ config every repository shares, and its secrets:
 - **What pays for [builds in the cloud](../cloud/cloud-builds.md):** a
   subscription to the coding agent, whose token it has you make, or an API
   key ([Claude Code](../integrations/claude-code.md#tokens-and-secrets)).
-- **How often [the poller](../cloud/builds-from-the-board.md#the-poller)
-  reads the board,** when `lunamill-config`, the repository it creates
+- **Where [the poller](../cloud/builds-from-the-board.md#the-poller)
+  runs.** Press Enter for a schedule, with nothing to host: a build starts
+  at the next run, which is often late. On a server you host, a build
+  starts within a minute, and the command ends with the
+  [image and values to run it with](../cloud/hosting-the-poller.md#for-an-organization).
+- **How often a schedule reads the board,** when `lunamill-config`, the repository it creates
   for the preset, is private: each run then bills at least one minute of
   the cloud runner. Press Enter for every 30 minutes, 1,440 runs a month,
   or choose 5, 10, 15, or 60: sooner builds cost more runs.

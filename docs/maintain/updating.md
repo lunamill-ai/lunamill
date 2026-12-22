@@ -60,81 +60,27 @@ commit. To see whether you are behind without changing anything, run
 
 ## Lunamill's files moved in 0.2.0
 
-Lunamill 0.2.0 keeps its own files in `.lunamill/`, not `.claude/`
-([Where Lunamill's files are](../concepts/README.md#where-lunamills-files-are)):
+An update from before 0.2.0 moves Lunamill's own files from `.claude/` to
+`.lunamill/`
+([Where Lunamill's files are](../concepts/README.md#where-lunamills-files-are)),
+and its description lists each one. Around that one update, do three
+things by hand:
 
-| Before 0.2.0                    | From 0.2.0                     |
-| ------------------------------- | ------------------------------ |
-| `.claude/lunamill.yaml`         | `.lunamill/config.yaml`        |
-| `.claude/lunamill.lock`         | `.lunamill/config.lock`        |
-| `.claude/lunamill.choices.yaml` | `.lunamill/choices.yaml`       |
-| `.claude/lunamill/rules.md`     | `.lunamill/rules.md`           |
-| `.claude/change-types.md`       | `.lunamill/change-types.md`    |
-| `.claude/approval-policies/`    | `.lunamill/approval-policies/` |
+1. **Before you merge it, raise the poller to 0.2.0 or later,** if you have
+   one: merge the pull request that raises `lunamill-poller.yml` in your
+   organization's `lunamill-config`, or run the newer image of
+   [a poller you host](../cloud/hosting-the-poller.md). An older one can't
+   read the moved files.
+2. **In the update's pull request, fix any check of yours that names its
+   own folder,** such as `.claude/approval-policies/licenses/allowed.json`.
+   Read the file beside the check, which works in both layouts:
 
-The update's pull request moves them, whichever `lunamill` opened it,
-since 0.2.0's `lunamill sync` does the move. It also changes the line in
-your `CLAUDE.md` that imports the rules, and any path in your config that
-names an approval policy, and its description lists each file. A
-preset's `run:` line that names `.claude/approval-policies/` is read at
-`.lunamill/approval-policies/`, so a preset needs no change for it.
+   ```ts
+   readFileSync(new URL("allowed.json", import.meta.url), "utf8");
+   ```
 
-**A check that names its own folder isn't changed.** If a check of yours,
-or one a preset ships, reads a file by a path such as
-`.claude/approval-policies/licenses/allowed.json`, change it in the
-update's pull request, before you merge it, to read the file beside the
-check. That works in both layouts:
-
-```ts
-readFileSync(new URL("allowed.json", import.meta.url), "utf8");
-```
-
-Two things outside the repository don't move with it: the
-[poller](../reference/glossary.md#poller) and the `lunamill` command on
-each machine. This one update asks you to do both by hand:
-
-```mermaid
-flowchart TD
-  release["Lunamill 0.2.0 is released"] --> poller(["You check for a poller"])
-  poller -- "There is one" --> raise(["You raise the poller to 0.2.0"])
-  poller -- "There is none" --> merge(["You merge the update's pull request"])
-  raise --> merge
-  merge --> install(["You install Lunamill again on each machine"])
-  class poller,raise,merge,install yours
-  classDef yours fill:#1d4ed8,color:#fff,stroke:#1d4ed8
-```
-
-| Step                   | What it gives you                                   | Where                                                           |
-| ---------------------- | --------------------------------------------------- | --------------------------------------------------------------- |
-| Raise the poller       | Builds keep starting from the board after the merge | Below, and [Hosting the poller](../cloud/hosting-the-poller.md) |
-| Merge the update       | The files in `.lunamill/`                           | [What happens](#what-happens)                                   |
-| Install Lunamill again | A `lunamill` command that finds the files           | Below                                                           |
-
-**Raise the poller first.** A 0.2.0 poller reads a repository that has
-not moved yet as well as one that has, so raising it first is safe. A
-poller older than 0.2.0 looks only in `.claude/`, and what it does once
-the repository moves depends on which poller it is:
-
-- **Your organization's poller** runs when your organization's
-  `lunamill-config` repository has `.github/workflows/lunamill-poller.yml`.
-  The `poller.yml@v` line in that file names its version. An older one
-  keeps starting builds, but stops reading the repository's own
-  [`builds.trigger`](../reference/config/builds.md#builds): builds start
-  from the board even if you set it to `manual`. Merge the pull request
-  that raises `lunamill-poller.yml` to 0.2.0, which the poller's own
-  update job opens.
-- **A poller you host,** where `builds.trigger` is `own-server`, runs the
-  image its tag names. An older one stops starting builds for the
-  repository, and its log says
-  `not polling: no .claude/lunamill.lock on main yet`. Run the 0.2.0
-  image ([Hosting the poller](../cloud/hosting-the-poller.md)).
-
-Where `builds.trigger` is `manual`, or `github-action` with no
-`lunamill-poller.yml` in your organization, there is no poller to raise.
-
-**Then install Lunamill again on each machine** that works in the
-repository ([Update it](../get-started/install.md#update-it)). A `lunamill`
-older than 0.2.0 can't find the lock in `.lunamill/`.
+3. **After you merge it, [install Lunamill again](../get-started/install.md#update-it)**
+   on each machine. An older `lunamill` can't find the lock.
 
 ## When something goes wrong
 

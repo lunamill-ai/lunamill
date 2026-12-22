@@ -43,11 +43,11 @@ builds:
   trigger: github-action # or own-server, or manual
 ```
 
-| `trigger`       | What moving a ticket to Ready does                                                 |
-| --------------- | ---------------------------------------------------------------------------------- |
-| `manual`        | Nothing. The default                                                               |
-| `own-server`    | Starts a build within a minute, through a [poller you host](hosting-the-poller.md) |
-| `github-action` | Starts one at the next pass of a schedule on the cloud runner                      |
+| `trigger`       | What moving a ticket to Ready does                                                                                          |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `manual`        | Nothing. The default                                                                                                        |
+| `own-server`    | Starts a build within a minute, through a [poller you host](hosting-the-poller.md), for your organization or one repository |
+| `github-action` | Starts one at the next pass of a schedule on the cloud runner                                                               |
 
 ### A scheduled poller: `github-action`
 
@@ -112,24 +112,27 @@ it within 24 hours.
 
 **An organization has one poller for all its repositories,** which
 [`lunamill init --org`](../get-started/organization.md#set-an-organization-up-once)
-sets up. It builds each repository whose config in effect says
-`builds.trigger: github-action`, so `manual` in a repository's own
-config keeps it out. The board, Ready column, label, hourly limit, and
+sets up. On a schedule it builds each repository whose config in effect
+says `builds.trigger: github-action`, and on a server you host, those that
+say `own-server`. The board, Ready column, label, hourly limit, and
 interval are the preset's, and
 [a repository can't set its own](../concepts/presets.md#when-sync-says-the-poller-reads-something-else).
 
 #### What it reads
 
-A poller you host reads two variables:
+A poller you host reads what it serves, and what it signs in with: your
+organization's App, or on your personal account a token.
 
-| Variable               | What it is                                                                                                                             |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `LUNAMILL_REPOSITORY`  | The repository, as `owner/name`                                                                                                        |
-| `LUNAMILL_BOARD_TOKEN` | An access token that can read the board, comment, and start a build: [Secrets](../security/credentials.md#secrets) has the one to make |
+| Variable                   | What it is                                                                                                       |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `LUNAMILL_SERVES`          | Your organization, such as `acme`, or one repository, such as `your-name/your-repo`                              |
+| `LUNAMILL_APP_CLIENT_ID`   | Which App it signs in as                                                                                         |
+| `LUNAMILL_APP_PRIVATE_KEY` | [A key of that App's](../integrations/github-organizations.md#a-key-for-a-poller-you-host), made for this server |
+| `LUNAMILL_BOARD_TOKEN`     | Without an App, the access token in [Secrets](../security/credentials.md#secrets)                                |
 
-It reads your config at every pass from `.lunamill/config.lock` on
-your default branch, so a change reaches it within a minute of merging.
-Its log says what it read:
+At every pass it reads one repository's `.lunamill/config.lock`, or an
+organization's `lunamill-preset.yaml`, on the default branch, so a change
+reaches it within a minute of merging. Its log says what it read:
 
 ```text
 config from .lunamill/config.lock on main: board 1, ready column "Ready", label "lunamill", 20 builds an hour
@@ -141,7 +144,7 @@ poller names any old variable it no longer reads, such as
 
 #### When the poller and Lunamill differ
 
-The [poller's image](hosting-the-poller.md#hosting-the-poller-own-server)
+The [poller's image](hosting-the-poller.md#turn-it-on)
 and Lunamill update separately. When a key has changed in a way the
 poller can't read, it polls nothing and names both versions:
 
@@ -165,13 +168,20 @@ Run the image it names.
 
 A poller you host logs why it starts nothing:
 
-| What its log says                                                      | What to do                                                    |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `not polling: no .lunamill/config.lock on main yet`                    | Merge the pull request `lunamill init` opened                 |
-| `not polling: builds.trigger is manual on main, not own-server`        | Set `builds.trigger: own-server`, and merge it                |
-| `not polling: builds.trigger is github-action on main, not own-server` | Stop the poller you host: the schedule starts builds now      |
-| `not polling: tickets.board is not set on main`                        | Set [`tickets.board`](../reference/config/tickets.md#tickets) |
-| `not polling: .lunamill/config.lock on main:` and a key's fault        | Fix that key, or run the newer image it names                 |
+| What its log says                                                                      | What to do                                                                                                                                   |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not polling: no .lunamill/config.lock on main yet`                                    | Merge the pull request `lunamill init` opened                                                                                                |
+| `not polling: builds.trigger is manual on main, not own-server`                        | Set `builds.trigger: own-server`, and merge it                                                                                               |
+| `not polling: builds.trigger is github-action on main, not own-server`                 | Stop the poller you host: the schedule starts builds now                                                                                     |
+| `not polling: tickets.board is not set on main`                                        | Set [`tickets.board`](../reference/config/tickets.md#tickets)                                                                                |
+| `not polling: .lunamill/config.lock on main:` and a key's fault                        | Fix that key, or run the newer image it names                                                                                                |
+| `not polling: nothing to sign in with`                                                 | Set the variables the line names                                                                                                             |
+| `not polling: GitHub refused the App's key`                                            | Make [a new key](../integrations/github-organizations.md#a-key-for-a-poller-you-host): this one was deleted, or is another App's             |
+| `not polling: acme/billing follows the preset in acme/lunamill-config`                 | Stop this poller: your organization's starts that repository's builds                                                                        |
+| `not polling: no lunamill-preset.yaml in acme/lunamill-config on main yet`             | Have an owner run [`lunamill init --org`](../get-started/organization.md#set-an-organization-up-once), or install the App on that repository |
+| `not polling: lunamill-preset.yaml in acme/lunamill-config on main:` and a key's fault | Fix that key in the preset                                                                                                                   |
+| `not polling: tickets.board is not set in lunamill-preset.yaml`                        | Set `tickets.board` in the preset                                                                                                            |
+| `acme/web: read failed`, and the code host's refusal                                   | Install the App on that repository. The others are still served                                                                              |
 
 [When something fails](hosting-the-poller.md#when-something-fails) has
 more.
@@ -186,6 +196,7 @@ interval and 15 minutes more:
 | "not started, is the poller's job in lunamill.yml running?"              | Run `lunamill doctor`, and read the poller job's last run                       |
 | `lunamill doctor` says `lunamill.yml is disabled`                        | Do what it says to switch it back on                                            |
 | The poller's job failed with `not polling: LUNAMILL_BOARD_TOKEN not set` | Run `lunamill init` to add the board's token                                    |
+| "not started, is the poller acme hosts running?", after 5 minutes        | Ask who hosts it to read [its log](hosting-the-poller.md#when-something-fails)  |
 | "not started, is the poller in acme/lunamill-config running?"            | Run `lunamill doctor`, and read that repository's last run of "Lunamill poller" |
 
 ## Integrations

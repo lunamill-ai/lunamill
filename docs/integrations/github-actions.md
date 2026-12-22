@@ -114,7 +114,9 @@ and then installs Claude Code, on Node from `engines.node` in
 `lunamill init --org` writes `.github/workflows/lunamill-poller.yml` into
 the organization's `lunamill-config`. Its poller reads the organization's
 board and starts the build of each ticket in Ready, in every repository
-([The poller](../cloud/builds-from-the-board.md#the-poller)).
+([The poller](../cloud/builds-from-the-board.md#the-poller)). It has
+no schedule where the organization
+[hosts its poller](../cloud/hosting-the-poller.md).
 
 Its second job runs at 01:00 and by hand. When a newer release is out, it
 opens a pull request in `lunamill-config`: merge it as you would any
