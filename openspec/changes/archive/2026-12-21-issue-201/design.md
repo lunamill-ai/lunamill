@@ -42,3 +42,9 @@ If commits on GitHub start failing, no update opens in an organization: each run
 - No owner-only step, and no ticket this one waits on or that waits on it.
 - Built on a person's machine: a session in the cloud cannot commit a workflow file.
 - The change alters how a commit is made, not what triggers a step, who runs, or when, so "Changing the process" asks for no trace. If the build changes a job's `if`, token, or permissions, that no longer holds.
+
+## Changed while building
+
+- **The tree is compared inside the code host's method,** which is given the tree the commit should have and rejects with `FilesDifferError`, since nothing may be made on GitHub after the comparison fails. It returns the commit's ID alone.
+- **Only a 422 that says `Reference already exists` moves the branch.** GitHub answers 422 for a rule that refuses a new branch too, and moving a branch that is not there would hide that reason.
+- **The updates' tests run on real git,** in `tests/update-as-app.test.ts`, with GitHub's calls answered by the checkout's own remote.
