@@ -1311,6 +1311,10 @@ export function neverRead(
   const { board, columns, labels } = s.tickets;
   const ready = columns.ready?.[0] ?? null;
   const never = "never starts a build";
+  const poller =
+    s.builds.trigger === "own-server"
+      ? `the poller ${s.repository.split("/")[0]} hosts`
+      : `the poller in ${s.builds.pollerIn}`;
   const all: [string, unknown, unknown, boolean, string][] = [
     [
       "tickets.board",
@@ -1353,7 +1357,7 @@ export function neverRead(
     if (!from || theirs === undefined || same) return [];
     const out = `Take the line out${from === OWN ? "" : " of that preset"}`;
     return [
-      `${from}: ${key}: is ${value ?? "none"}, but the poller in ${s.builds.pollerIn} ${says}. ${out}, or set builds.trigger to own-server or manual`,
+      `${from}: ${key}: is ${value ?? "none"}, but ${poller} ${says}. ${out}, or set builds.trigger to manual`,
     ];
   });
 }

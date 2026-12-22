@@ -40,5 +40,7 @@ export const githubActionsSetup: ToolSetup = {
   },
 
   leftovers: (c) =>
-    c.settings?.builds.trigger === "own-server" ? ["The poller you host"] : [],
+    c.settings?.builds.trigger === "own-server" && !c.settings.builds.pollerIn
+      ? ["The poller you host"]
+      : [],
 };

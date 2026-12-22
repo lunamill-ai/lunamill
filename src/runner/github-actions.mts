@@ -300,17 +300,19 @@ export function githubActionsRunner(o: {
       ),
     organizationSecrets: async () =>
       stored(await secretsAt(`${API}/actions/organization-secrets`)),
-    async organizationVariableNames() {
+    async organizationVariables() {
       // GitHub gives at most 30 variables a page, whatever it is asked for.
       const most = 30;
-      const names: string[] = [];
+      const values: Record<string, string> = {};
       for (let page = 1; ; page++) {
-        const listed = await t.rest<{ variables: { name: string }[] }>(
+        const listed = await t.rest<{
+          variables: { name: string; value: string }[];
+        }>(
           "GET",
           `${API}/actions/organization-variables?per_page=${most}&page=${page}`,
         );
-        names.push(...listed.variables.map((x) => x.name));
-        if (listed.variables.length < most) return names;
+        for (const x of listed.variables) values[x.name] = x.value;
+        if (listed.variables.length < most) return values;
       }
     },
     async organizationDependabotSecretNames(isPrivate) {

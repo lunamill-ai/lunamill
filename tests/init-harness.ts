@@ -550,6 +550,8 @@ export function init(setup: Setup) {
           raw: merged(theirs, own),
           gives: (key) => has(theirs, key) && !has(own, key),
           ships: names.flatMap((n) => setup.presets?.[n]?.ships ?? []),
+          served: (repository) =>
+            names.includes(`${repository.split("/")[0]}/lunamill-config`),
         };
       },
     },

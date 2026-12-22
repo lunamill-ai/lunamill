@@ -632,7 +632,7 @@ export function isStale(derived: Derived, now: Date): boolean {
  * it, and what the flag asks then; null when nothing starts builds from
  * the board. A schedule runs every few minutes and often late, so it gets
  * its interval and 15 minutes more. `pollerIn` is the repository whose
- * schedule it is, when it is not the repository's own. */
+ * preset the poller reads, when it is not the repository's own. */
 export type Watch = { minutes: number; flag: string };
 
 export function watchOf(
@@ -648,7 +648,12 @@ export function watchOf(
         ? `not started, is the poller in ${pollerIn} running?`
         : "not started, is the poller's job in lunamill.yml running?",
     };
-  return { minutes: 5, flag: "not started, is the poller running?" };
+  return {
+    minutes: 5,
+    flag: pollerIn
+      ? `not started, is the poller ${pollerIn.split("/")[0]} hosts running?`
+      : "not started, is the poller running?",
+  };
 }
 
 /** Ready for longer than the poller takes, with no start: it should have

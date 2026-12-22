@@ -438,7 +438,8 @@ export async function checks(d: DoctorDeps): Promise<Check[]> {
         (await tool!.setup.checks?.({ ...context(on), secrets })) ?? [],
       ),
     );
-  if (s.builds.pollerIn)
+  // Nothing here can see a poller on a server.
+  if (s.builds.pollerIn && s.builds.trigger === "github-action")
     out.push({
       ...(await pollerCheck(
         d.tools.runner[chosen.runner]!.open(s.builds.pollerIn),

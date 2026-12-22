@@ -129,6 +129,7 @@ import {
   ownerOf,
   parseName,
   CONFIG,
+  followsOrganization,
   PRESET_FILE,
 } from "./preset.mts";
 import {
@@ -221,6 +222,8 @@ export type FromPresets = {
   gives: (key: string) => boolean;
   /** Each agent and skill file the presets ship, by its path here. */
   ships: string[];
+  /** Whether the poller of the repository's own organization serves it. */
+  served: (repository: string) => boolean;
 };
 
 export type Presets = {
@@ -1388,6 +1391,8 @@ export async function main(argv: string[], deps: InitDeps): Promise<number> {
   /** What the organization shares with the repository, by name. */
   let sharedNames: string[] = [];
   let sharedVariables: string[] = [];
+  /** The client ID of the organization's app, where it shares one. */
+  let appClientId: string | null = null;
   /** Why what the organization shares cannot be listed, or null. */
   let unlisted: string | null = null;
   if (isOrganization && runnerName) {
@@ -1399,7 +1404,12 @@ export async function main(argv: string[], deps: InitDeps): Promise<number> {
       );
     const [secrets, vars, names] = await Promise.all([
       tried(early.organizationSecretNames()),
-      tried(early.organizationVariableNames()),
+      tried(
+        early.organizationVariables().then((values) => {
+          appClientId = values[APP_CLIENT_ID] ?? null;
+          return Object.keys(values);
+        }),
+      ),
       early.secretNames().catch(() => null),
     ]);
     const [shared, variables] = [secrets.names, vars.names];
@@ -2981,10 +2991,23 @@ export async function main(argv: string[], deps: InitDeps): Promise<number> {
   if (
     parts.has("from-board") &&
     trigger === "own-server" &&
-    typeof board === "number"
+    typeof board === "number" &&
+    !from?.served(repository)
   )
     left.push(
-      pollerStep(repository, d.packageVersion, pull?.state === "opened", base),
+      pollerStep(
+        repository,
+        d.packageVersion,
+        pull?.state === "opened",
+        base,
+        organization.setUp && appClientId
+          ? {
+              clientId: appClientId,
+              owner,
+              page: hosted?.organization(owner).appsPage() ?? address,
+            }
+          : null,
+      ),
     );
   // Without a gate `lunamill gate` fails, and a build cannot finish.
   if (!gate.length)
@@ -3038,18 +3061,27 @@ export async function main(argv: string[], deps: InitDeps): Promise<number> {
   return found2.some((c) => c.state === "fail") ? 1 : 0;
 }
 
-/** The step "Left to do" gives a poller you host: its image, its two
- * variables to copy, and where it reads the rest. */
+/** The step "Left to do" gives a poller you host: its image, its variables
+ * to copy, and where it reads the rest. It signs in as `app`, the
+ * organization's, where that reaches the repository, and init then asked
+ * for no access token. */
 export function pollerStep(
   repository: string,
   version: string,
   opened: boolean,
   base: string,
+  app: { clientId: string; owner: string; page: string } | null,
 ): string {
   return [
     `Run the poller's image, ${POLLER_IMAGE}:${version}, where you host it, with:`,
-    `       LUNAMILL_REPOSITORY=${repository}`,
-    "       LUNAMILL_BOARD_TOKEN=the access token you just made",
+    `       LUNAMILL_SERVES=${repository}`,
+    ...(app
+      ? [
+          `       ${APP_CLIENT_ID}=${app.clientId}`,
+          `       ${APP_KEY}=a new private key, which an owner of ${app.owner} generates on the App's page, listed at:`,
+          `       ${app.page}`,
+        ]
+      : ["       LUNAMILL_BOARD_TOKEN=the access token you just made"]),
     `     It reads the rest from your config once ${opened ? "this pull request merges" : `they are on ${base}`}.`,
   ].join("\n");
 }
@@ -3197,6 +3229,7 @@ export function presetSource(
                   k.startsWith(`${key}[`)),
             ),
           ships: [...r.resolution.files.keys()],
+          served: (repository) => followsOrganization(r.presets, repository),
         };
       } catch (e) {
         if (e instanceof SettingsError && !(e instanceof PresetsError)) throw e;

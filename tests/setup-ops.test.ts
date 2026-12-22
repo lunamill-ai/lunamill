@@ -134,12 +134,12 @@ describe("the runner's Dependabot and organization secrets, on GitHub Actions", 
       ],
       [
         /repos\/acme\/site\/actions\/organization-variables\?per_page=30&page=2$/,
-        { variables: [{ name: "LUNAMILL_APP_CLIENT_ID" }] },
+        { variables: [{ name: "LUNAMILL_APP_CLIENT_ID", value: "Iv23x" }] },
       ],
     ]);
-    const names = await runner(g).organizationVariableNames();
-    expect(names).toHaveLength(31);
-    expect(names.at(-1)).toBe("LUNAMILL_APP_CLIENT_ID");
+    const values = await runner(g).organizationVariables();
+    expect(Object.keys(values)).toHaveLength(31);
+    expect(values.LUNAMILL_APP_CLIENT_ID).toBe("Iv23x");
   });
 
   it("lists the organization's Dependabot secrets that reach the repository, by visibility", async () => {

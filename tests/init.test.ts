@@ -208,7 +208,7 @@ describe("lunamill init, a first run with every part", () => {
     await r.run();
     const text = r.out.join("\n");
     expect(text).not.toContain("Install the app");
-    expect(text).toContain("LUNAMILL_REPOSITORY=acme/site");
+    expect(text).toContain("LUNAMILL_SERVES=acme/site");
     expect(text).toContain("LUNAMILL_BOARD_TOKEN=");
     expect(text).toContain("Every check passed");
     expect(text).toContain("Merge it to finish. Left to do:");
@@ -892,7 +892,7 @@ describe("lunamill init, where the poller runs", () => {
     expect(r.out).toContain(
       [
         "  1. Run the poller's image, ghcr.io/lunamill-ai/lunamill-poller:0.2.0, where you host it, with:",
-        "       LUNAMILL_REPOSITORY=acme/site",
+        "       LUNAMILL_SERVES=acme/site",
         "       LUNAMILL_BOARD_TOKEN=the access token you just made",
         "     It reads the rest from your config once this pull request merges.",
       ].join("\n"),
@@ -905,7 +905,7 @@ describe("lunamill init, where the poller runs", () => {
     const left = r.looks.find((l) => l.includes("Run the poller's image"));
     expect(left).toMatch(/^ {2}\{yourTurn:1\.\} Run the poller's image/);
     expect(left!.split("\n").slice(1)).toEqual([
-      "       {copy:LUNAMILL_REPOSITORY=acme/site}",
+      "       {copy:LUNAMILL_SERVES=acme/site}",
       "       {copy:LUNAMILL_BOARD_TOKEN=the access token you just made}",
       "     It reads the rest from your config once this pull request merges.",
     ]);
@@ -1125,7 +1125,7 @@ describe("lunamill init, word for word", () => {
         "✓ Opened acme/site#1, "Set up Lunamill".",
         "Merge it to finish. Left to do:",
         "  1. Run the poller's image, ghcr.io/lunamill-ai/lunamill-poller:0.2.0, where you host it, with:
-             LUNAMILL_REPOSITORY=acme/site
+             LUNAMILL_SERVES=acme/site
              LUNAMILL_BOARD_TOKEN=the access token you just made
            It reads the rest from your config once this pull request merges.",
         "  2. Add the commands that check a change, under commands.gate in .lunamill/config.yaml",
@@ -1204,7 +1204,7 @@ describe("lunamill init, word for word", () => {
         "✓ Opened acme/site#1, "Change Lunamill's config".",
         "Merge it to finish. Left to do:",
         "  1. Run the poller's image, ghcr.io/lunamill-ai/lunamill-poller:0.2.0, where you host it, with:
-             LUNAMILL_REPOSITORY=acme/site
+             LUNAMILL_SERVES=acme/site
              LUNAMILL_BOARD_TOKEN=the access token you just made
            It reads the rest from your config once this pull request merges.",
         "  2. Add the commands that check a change, under commands.gate in .lunamill/config.yaml",

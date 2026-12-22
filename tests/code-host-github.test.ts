@@ -1669,6 +1669,7 @@ describe("an organization, on GitHub", () => {
     expect(await o.installation("Iv23client")).toEqual({
       id: 52811,
       app: "lunamill-acme",
+      slug: "lunamill-acme",
       all: false,
       page: "https://github.com/organizations/acme/settings/installations/52811",
     });

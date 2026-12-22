@@ -1014,9 +1014,11 @@ const ADVICE: Record<string, string> = {
 /** What is wrong with the schedule of an organization's poller beside the
  * preset at `dir`: its first `cron` line is not the one the preset's
  * `builds.poll-minutes` gives, 5 when it sets none. Null when it is, and
- * with no such file. */
+ * with no such file, or a preset whose trigger is no schedule. */
 function scheduleFault(dir: string, raw: unknown): string | null {
   if (!existsSync(join(dir, POLLER_FILE))) return null;
+  const trigger = getPath(raw, ["builds", "trigger"]);
+  if (trigger !== undefined && trigger !== "github-action") return null;
   const minutes = getPath(raw, ["builds", "poll-minutes"]) ?? 5;
   if (typeof minutes !== "number" || !POLL_MINUTES.some((m) => m === minutes))
     return null;
