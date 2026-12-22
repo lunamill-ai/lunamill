@@ -75,6 +75,79 @@ const dev = (over: Partial<Setup> = {}) =>
     ...over,
   });
 
+describe("lunamill init, where a poller on a server starts the builds", () => {
+  const BUILDS = "checkbox: Also turn on here?";
+  const WHERE = "select: Where does the poller run?";
+  /** A repository that follows acme's preset at the root, whose `builds`
+   * are these. */
+  const following = (
+    builds: Record<string, unknown> | undefined,
+    answers: Setup["answers"],
+  ) => {
+    const { builds: _, ...settings } = PRESETS[ROOT]!.settings!;
+    return dev({
+      presets: {
+        [ROOT]: {
+          ...PRESETS[ROOT]!,
+          settings: { ...settings, ...(builds && { builds }) },
+        },
+      },
+      config: [ROOT],
+      answers,
+    });
+  };
+
+  it("asks nothing of the poller, and leaves nothing to host, where the organization hosts it", async () => {
+    const r = following(
+      { trigger: "own-server" },
+      { checkbox: [[ROOT], []], confirm: [true] },
+    );
+    expect(await r.run()).toBe(0);
+
+    expect(r.asked).toContain(BUILDS);
+    expect(r.asked).not.toContain(WHERE);
+    expect(r.out.join("\n")).not.toContain("Run the poller's image");
+  });
+
+  it("asks where it runs under a preset with no trigger, and leaves nothing to host with a server", async () => {
+    const r = following(undefined, {
+      checkbox: [[ROOT], ["from-board"]],
+      confirm: [true],
+      select: ["own-server"],
+    });
+    expect(await r.run()).toBe(0);
+
+    expect(r.asked).toContain(WHERE);
+    expect(r.yaml().builds).toEqual({ trigger: "own-server" });
+    expect(r.out.join("\n")).not.toContain("Run the poller's image");
+  });
+
+  it("gives a repository that follows no preset the App's variables, and no token", async () => {
+    const r = dev({
+      presets: {},
+      config: [],
+      answers: {
+        checkbox: [["board", "from-board"]],
+        confirm: [true],
+        select: ["new", "own-server"],
+      },
+    });
+    expect(await r.run()).toBe(0);
+
+    expect(r.out.join("\n")).toContain(
+      [
+        "Run the poller's image, ghcr.io/lunamill-ai/lunamill-poller:0.2.0, where you host it, with:",
+        "       LUNAMILL_SERVES=acme/web",
+        "       LUNAMILL_APP_CLIENT_ID=the LUNAMILL_APP_CLIENT_ID",
+        "       LUNAMILL_APP_PRIVATE_KEY=a new private key, which an owner of acme generates on the App's page, listed at:",
+        "       https://github.com/organizations/acme/settings/apps",
+        "     It reads the rest from your config once this pull request merges.",
+      ].join("\n"),
+    );
+    expect(r.out.join("\n")).not.toContain("LUNAMILL_BOARD_TOKEN");
+  });
+});
+
 describe("lunamill init, in an organization's repository that is set up", () => {
   it("prints and asks what the ticket's transcript shows, from the first line to the pull request", async () => {
     const r = dev();
@@ -893,14 +966,14 @@ describe("lunamill init, in an organization's repository its secrets do not reac
       ],
       [
         "its variables",
-        { organizationVariableNames: new Error("HTTP 404") },
+        { organizationVariables: new Error("HTTP 404") },
         "HTTP 404",
       ],
       [
         "both",
         {
           organizationSecretNames: new Error("HTTP 403"),
-          organizationVariableNames: new Error("HTTP 404"),
+          organizationVariables: new Error("HTTP 404"),
         },
         "HTTP 403",
       ],

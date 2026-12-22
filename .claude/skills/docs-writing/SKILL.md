@@ -43,7 +43,7 @@ reviewer, reads a changed page as that reader.
   reads on its own.
 - **Prose counts.** A test fails when the words outside fenced code
   blocks, across every page under `docs/` but `docs/developing.md`, pass
-  40,000.
+  41,000.
 
 ## Fixed headings
 

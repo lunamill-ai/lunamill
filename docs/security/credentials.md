@@ -120,6 +120,12 @@ says where):
   [by hand](../integrations/github-organizations.md#replacing-the-apps-key).
   It never expires by itself.
 
+**A [poller you host](../cloud/hosting-the-poller.md) holds a key of its
+own on its server,** and whoever can read that server's settings can act
+as the App the same way.
+[A key for a poller you host](../integrations/github-organizations.md#a-key-for-a-poller-you-host)
+says how to take it back.
+
 On your personal account, anyone who can push a branch can read the
 repository's secrets the same way.
 

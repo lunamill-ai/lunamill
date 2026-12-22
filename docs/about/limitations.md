@@ -32,12 +32,13 @@ comes from one tool is on that tool's page under
 
 ## In the cloud
 
-- **With the organization's [poller](../reference/glossary.md#poller), a
-  build starts at its next pass:** every 5 to 30 minutes, as
+- **With an organization's scheduled
+  [poller](../reference/glossary.md#poller), a build starts at its next
+  pass:** every 5 to 30 minutes, as
   [`builds.poll-minutes`](../reference/config/builds.md#builds) sets, and
   later when the code host is busy. A
-  [poller you host](../cloud/hosting-the-poller.md) starts one within a
-  minute, but serves one repository.
+  [poller you host](../cloud/hosting-the-poller.md), for a repository or
+  a whole organization, starts one within a minute.
 - **You can't steer a build in the cloud.** You can watch and cancel it.
   Where it would ask you something, it stops and reports.
 - **A build's pull request gets two rounds of automated review**

@@ -17,6 +17,11 @@ builds:
 says what each trigger does. `own-server` and `github-action` need
 [builds in the cloud](../../cloud/cloud-builds.md) set up first.
 
+With `own-server`, a repository that follows its organization's
+[preset](../../concepts/presets.md) is served by the poller the
+organization hosts. Any other needs
+[one of its own](../../cloud/hosting-the-poller.md#for-one-repository).
+
 The trigger is `github-action`, singular; the
 [runner](cloud.md#cloud) is `github-actions`, plural.
 

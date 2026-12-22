@@ -148,7 +148,7 @@ Write the setting in your own `.lunamill/config.yaml`, and run
 
 ```yaml
 builds:
-  trigger: own-server # a poller you host, in place of the preset's schedule
+  trigger: own-server # the poller your organization hosts, in place of its schedule
 ```
 
 **A preset's setting that only works with the value you replaced stops
@@ -207,14 +207,15 @@ plugins:
 
 ```console
 $ lunamill sync
-.lunamill/config.yaml: tickets.board: is 9, but the poller in acme/lunamill-config reads board 7, so a ticket on yours never starts a build. Take the line out, or set builds.trigger to own-server or manual
+.lunamill/config.yaml: tickets.board: is 9, but the poller in acme/lunamill-config reads board 7, so a ticket on yours never starts a build. Take the line out, or set builds.trigger to manual
 ```
 
 Your organization's [poller](../cloud/builds-from-the-board.md#the-poller)
 serves every repository, so it reads these only from the preset:
 `tickets.board`, `tickets.columns.ready`, [`tickets.labels.lunamill`](../reference/config/tickets.md#ticketslabels),
-`builds.max-per-hour`, and `builds.poll-minutes`. When your own file sets
-the trigger to `own-server` or `manual`, that poller leaves your repository
+`builds.max-per-hour`, and `builds.poll-minutes`. Where your organization
+hosts that poller on a server, the line says `the poller acme hosts`. When
+your own file sets the trigger to `manual`, it leaves your repository
 alone, and you can set them all.
 
 ## Who can read a preset

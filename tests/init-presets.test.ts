@@ -18,6 +18,7 @@ import {
 import { presetsPath, rememberPresets } from "../src/lib/credentials.mts";
 import { pinsOf } from "../src/preset.mts";
 import { TOOLS } from "../src/tools.mts";
+import { POLLER_FILE } from "../src/workflow-files.mts";
 import { LUNAMILL_COLUMNS } from "./lunamill-columns";
 import { CODE_HOST_YAML } from "./settings-fixture";
 import {
@@ -365,6 +366,7 @@ describe("lunamill init, what the presets answer", () => {
             raw,
           ) !== undefined,
       ships: [],
+      served: () => false,
     });
     const rows = (raw: Record<string, unknown>, parts: string[] = []) =>
       presetRows(from(raw), {
@@ -539,6 +541,25 @@ describe("the presets as init reads and pins them", () => {
     expect(await source(root).add(`${ROOT}//rust`, DRAFT, d)).toBeNull();
     expect(out.join("\n")).toContain("no rust/lunamill-preset.yaml");
   });
+
+  it.each([
+    ["one of the same owner's", "acme/web", true],
+    ["another owner's", "sam/shop", false],
+  ])(
+    "says whether the poller beside a preset serves %s repository",
+    async (_, repository, served) => {
+      publish(ROOT, {
+        "": {
+          settings: "version: 1\nbuilds:\n  trigger: own-server\n",
+          others: { [POLLER_FILE]: "on:\n" },
+        },
+      });
+      const root = mkdtempSync(join(tmpdir(), "init-presets-"));
+      const s = source(root);
+      const files = (await s.add(ROOT, DRAFT, io().d))!;
+      expect((await s.combined(files))!.served(repository)).toBe(served);
+    },
+  );
 
   it("says what the presets give, which keys are theirs, and what they ship", async () => {
     publishAcme();

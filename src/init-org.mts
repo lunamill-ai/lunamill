@@ -36,14 +36,15 @@ import {
   openPage,
   type Terminal,
 } from "./init-shared.mts";
+import { POLLER_IMAGE } from "./poller.mts";
 import { INSTALL_COMMAND } from "./lib/docs-page.mts";
 import { hasCommand } from "./lib/has-command.mts";
 import { listed } from "./lib/listed.mts";
 import { terminalAsk } from "./lib/prompts.mts";
 import { sameName, STATE_KEYS, type StateKey } from "./lib/work-status.mts";
-import { AGENT_TOKEN, APP_KEY } from "./parts.mts";
+import { AGENT_TOKEN, APP_CLIENT_ID, APP_KEY } from "./parts.mts";
 import { tokenDay, when } from "./lib/token-day.mts";
-import { parsePreset, PRESET_FILE } from "./preset.mts";
+import { CONFIG, parsePreset, PRESET_FILE } from "./preset.mts";
 import { CONTEXT as REVIEW_VERDICT } from "./review-verdict.mts";
 import { RULE, type SecretStep } from "./setup.mts";
 import { PACKAGE } from "./sync.mts";
@@ -76,13 +77,8 @@ export type InitOrgDeps = Terminal & {
   requestKey?: RequestKey;
 };
 
-/** The variable that holds the app's client ID, which the workflows make a
- * run's token from with the key in the secret `APP_KEY` names. */
-export const APP_CLIENT_ID = "LUNAMILL_APP_CLIENT_ID";
-/** The property a repository set up with lunamill has `on`, and the
- * repository that holds the organization's preset and poller. */
+/** The property a repository set up with lunamill has `on`. */
 export const PROPERTY = "lunamill";
-export const CONFIG = "lunamill-config";
 const BOARD_TITLE = "Lunamill";
 /** The two ways to pay for sessions in the cloud, as the question names
  * them. */
@@ -117,7 +113,7 @@ const installing = (page: string, press: string) => [
 /** A step that failed, as the line that says what could not be done. */
 class StepFailed extends Error {}
 
-const readme = (org: string) =>
+const readme = (org: string, hosted: boolean) =>
   [
     `# ${CONFIG}`,
     "",
@@ -127,9 +123,17 @@ const readme = (org: string) =>
     `- \`${PRESET_FILE}\` is ${org}'s preset: the ticket system, the board, its`,
     "  columns, and how builds name their branches. A repository follows it once",
     "  a developer runs `lunamill init` there.",
-    `- \`${POLLER_FILE}\` is the one poller for ${org}'s`,
-    "  board. It starts a build in each repository with a ticket in the ready",
-    "  column.",
+    ...(hosted
+      ? [
+          `- \`${POLLER_FILE}\` opens the pull request that`,
+          `  updates Lunamill here. The poller ${org} hosts starts a build in each`,
+          "  repository with a ticket in the ready column.",
+        ]
+      : [
+          `- \`${POLLER_FILE}\` is the one poller for ${org}'s`,
+          "  board. It starts a build in each repository with a ticket in the ready",
+          "  column.",
+        ]),
     "",
   ].join("\n");
 
@@ -141,7 +145,8 @@ const presetText = (o: {
   columns: [StateKey, string][];
   codeHost: string;
   branchName: string;
-  pollMinutes: number;
+  /** The schedule's interval, or null for a poller on a server. */
+  pollMinutes: number | null;
 }) =>
   `${[
     `# The preset for every ${o.org} repository.`,
@@ -161,14 +166,20 @@ const presetText = (o: {
     `  branch-name: ${JSON.stringify(o.branchName)}`,
     "pr-review: true",
     "builds:",
-    "  trigger: github-action",
-    ...(o.pollMinutes === 5 ? [] : [`  poll-minutes: ${o.pollMinutes}`]),
+    `  trigger: ${o.pollMinutes === null ? "own-server" : "github-action"}`,
+    ...(o.pollMinutes === null || o.pollMinutes === 5
+      ? []
+      : [`  poll-minutes: ${o.pollMinutes}`]),
   ].join("\n")}\n`;
 
-/** The interval a preset's text gives the poller: 5 where it names none. */
-function pollMinutesIn(preset: string): number {
+/** The interval a preset's text gives the poller, 5 where it names none, or
+ * null where the poller is on a server. */
+function pollMinutesIn(preset: string): number | null {
   try {
-    const raw = load(preset) as { builds?: { "poll-minutes"?: unknown } };
+    const raw = load(preset) as {
+      builds?: { trigger?: unknown; "poll-minutes"?: unknown };
+    };
+    if (raw?.builds?.trigger === "own-server") return null;
     const minutes = raw?.builds?.["poll-minutes"];
     return typeof minutes === "number" ? minutes : 5;
   } catch {
@@ -513,8 +524,21 @@ export async function main(argv: string[], d: InitOrgDeps): Promise<number> {
         : credentialNames[0]!;
   }
 
-  let pollMinutes = 5;
+  let pollMinutes: number | null = 5;
   if (!needsPreset) pollMinutes = pollMinutesIn(files[PRESET_FILE]!);
+  else if (
+    (await d.ask.select("Where does the organization's poller run?", [
+      {
+        name: "A schedule on GitHub Actions, nothing to host. A build starts at the next run, which is often late",
+        value: "github-action",
+      },
+      {
+        name: "A server you host. A build starts within a minute",
+        value: "own-server",
+      },
+    ])) === "own-server"
+  )
+    pollMinutes = null;
   else if (isPrivate) {
     d.out(
       say.text(
@@ -576,7 +600,7 @@ export async function main(argv: string[], d: InitOrgDeps): Promise<number> {
   if (!config)
     rows.push([
       "preset",
-      `Create ${repository}, a ${isPrivate ? "private" : "public"} repository, with the organization's preset and the poller`,
+      `Create ${repository}, a ${isPrivate ? "private" : "public"} repository, with the organization's preset and ${pollMinutes === null ? "the workflow that updates Lunamill in it" : "the poller"}`,
     ]);
   else if (missing.length)
     rows.push(["preset", `Write ${listed(missing)} in ${repository}`]);
@@ -595,6 +619,8 @@ export async function main(argv: string[], d: InitOrgDeps): Promise<number> {
         ? `Add ${listed(adds)} to board ${board}`
         : `Use board ${board} as it is`,
     ]);
+  // What the step for a poller on a server names.
+  let hosting = { clientId: clientId ?? "", slug: installation?.slug };
   const addresses = [
     "The config every repository shares is yours to edit:",
     `     ${organization.filePage(CONFIG, PRESET_FILE)}`,
@@ -667,7 +693,7 @@ export async function main(argv: string[], d: InitOrgDeps): Promise<number> {
     }
     if (missing.length) {
       const texts: Record<string, () => string> = {
-        [README]: () => readme(org),
+        [README]: () => readme(org, pollMinutes === null),
         [PRESET_FILE]: () =>
           presetText({
             org,
@@ -796,6 +822,7 @@ export async function main(argv: string[], d: InitOrgDeps): Promise<number> {
           "✗ Could not see the app installed after 10 minutes.",
         );
       shown = found;
+      hosting = { clientId: appId, slug: found.slug };
       if (key === null) d.out(say.text("✓ Installed the app."));
       else {
         const appKey: string = key;
@@ -911,6 +938,34 @@ export async function main(argv: string[], d: InitOrgDeps): Promise<number> {
       ),
     );
     d.out(say.text(`     again, to require "${REVIEW_VERDICT}". ${unruled}`));
+  }
+  if (needsPreset && pollMinutes === null) {
+    d.out(say.BLANK);
+    d.out(say.action("Left to do:"));
+    d.out(
+      say.step(
+        1,
+        `Run the poller's image, ${POLLER_IMAGE}:${d.packageVersion}, where you host it, with:`,
+      ),
+    );
+    for (const l of [
+      `LUNAMILL_SERVES=${org}`,
+      `${APP_CLIENT_ID}=${hosting.clientId}`,
+    ])
+      d.out(say.text("       ", say.copy(l)));
+    d.out(
+      say.text(
+        `       ${APP_KEY}=a new private key, which you generate on the App's page:`,
+      ),
+    );
+    d.out(
+      say.text(
+        `       ${hosting.slug ? organization.appPage(hosting.slug) : organization.appsPage()}`,
+      ),
+    );
+    d.out(
+      say.text(`     It reads the rest from ${PRESET_FILE} in ${repository}.`),
+    );
   }
   d.out(say.BLANK);
   for (const l of addresses) d.out(say.text(l));

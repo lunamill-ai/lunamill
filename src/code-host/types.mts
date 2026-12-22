@@ -392,6 +392,8 @@ export type Installation = {
   id: number;
   /** The app's name. */
   app: string;
+  /** The app's name in an address. */
+  slug: string;
   /** Whether it is installed on every repository, not a chosen few. */
   all: boolean;
   /** The page that chooses its repositories. */
@@ -489,6 +491,9 @@ export type Organization = {
   ): Promise<{ count: number; covered: boolean }>;
   /** The page that lists the organization's apps. */
   appsPage(): string;
+  /** The page of one of them, by its `slug`, where its owner makes a
+   * key. */
+  appPage(slug: string): string;
   /** The page where an owner sets which repositories get each secret. */
   secretsPage(): string;
   /** The same page, for the variables. */

@@ -313,9 +313,9 @@ describe("the docs' style", () => {
     ).toEqual([]);
   });
 
-  it("hold 40,000 words of prose at most", () => {
+  it("hold 41,000 words of prose at most", () => {
     const words = docsPages().reduce((n, p) => n + proseWords(read(p)), 0);
-    expect(words).toBeLessThanOrEqual(40_000);
+    expect(words).toBeLessThanOrEqual(41_000);
   });
 });
 

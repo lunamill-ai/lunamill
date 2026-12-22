@@ -299,6 +299,24 @@ describe("toRows", () => {
     ]);
   });
 
+  it("asks after the poller its organization hosts, after 5 minutes", () => {
+    const { rows } = toRows(
+      { issues: [issue(1), issue(2)], pulls: [] },
+      board([
+        [1, "Ready", "2026-11-09T11:54:00Z"],
+        [2, "Ready", "2026-11-09T11:56:00Z"],
+      ]),
+      new Map(),
+      NOW,
+      { watch: watchOf("own-server", 5, "acme/lunamill-config"), ref: REF },
+    );
+
+    expect(rows.map((r) => r.flags)).toEqual([
+      ["not started, is the poller acme hosts running?"],
+      [],
+    ]);
+  });
+
   it("with a hosted poller, flags a Ready card after 5 minutes, asking after the poller", () => {
     const { rows } = toRows(
       { issues: [issue(1), issue(2)], pulls: [] },

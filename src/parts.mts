@@ -52,6 +52,9 @@ export const SIGNING_KEY = "LUNAMILL_SIGNING_KEY";
 /** The key of an organization's app, which stands in for each token above
  * wherever the organization shares it. */
 export const APP_KEY = "LUNAMILL_APP_PRIVATE_KEY";
+/** The variable that holds the app's client ID, which a token of the app's
+ * is made from with that key. */
+export const APP_CLIENT_ID = "LUNAMILL_APP_CLIENT_ID";
 
 /** The parts on: those with a setting, from the settings; cloud builds,
  * when every secret the tools read for them is set; and signing, from its

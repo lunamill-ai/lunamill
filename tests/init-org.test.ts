@@ -115,6 +115,7 @@ const FREE: OrganizationPlan = {
 const INSTALLED: Installation = {
   id: 52811,
   app: "lunamill-acme",
+  slug: "lunamill-acme",
   all: true,
   page: "https://github.com/organizations/acme/settings/installations/52811",
 };
@@ -400,6 +401,8 @@ function memoryOrganization(
       return seed.on;
     },
     appsPage: () => `https://github.com/organizations/${name}/settings/apps`,
+    appPage: (slug) =>
+      `https://github.com/organizations/${name}/settings/apps/${slug}`,
     secretsPage: () =>
       `https://github.com/organizations/${name}/settings/secrets/actions`,
     variablesPage: () =>
@@ -661,7 +664,7 @@ const BRANCH_QUESTION =
 /** A first run's answers: a new board, a subscription, every 30 minutes,
  * go ahead, and the token. */
 const FIRST: Answers = {
-  select: ["new", "CLAUDE_CODE_OAUTH_TOKEN", "30"],
+  select: ["new", "CLAUDE_CODE_OAUTH_TOKEN", "github-action", "30"],
   confirm: [true],
   secret: [TOKEN],
 };
@@ -891,6 +894,7 @@ describe("lunamill init --org, a first run", () => {
       ...BRANCH_LINES,
       `? input: ${BRANCH_QUESTION}`,
       "? select: What pays for sessions in the cloud?",
+      "? select: Where does the organization's poller run?",
       "Each run of the poller bills at least one Actions minute in a private repository.",
       "? select: How often does the poller read the board?",
       "",
@@ -1012,7 +1016,7 @@ describe("lunamill init --org, a first run", () => {
   it("offers today's intervals for the poller, with 30 minutes first", async () => {
     const s = setup({ answers: FIRST });
     await s.run();
-    expect(s.selects[2]).toEqual({
+    expect(s.selects[3]).toEqual({
       message: "How often does the poller read the board?",
       names: [
         "Every 30 minutes, 1,440 runs a month",
@@ -1078,7 +1082,13 @@ describe("lunamill init --org, a first run", () => {
     const s = setup({
       answers: {
         ...FIRST,
-        select: ["github", "new", "CLAUDE_CODE_OAUTH_TOKEN", "30"],
+        select: [
+          "github",
+          "new",
+          "CLAUDE_CODE_OAUTH_TOKEN",
+          "github-action",
+          "30",
+        ],
       },
       tools: (base) => withFakeTickets(base, memoryTickets([]).tickets),
     });
@@ -1111,7 +1121,13 @@ describe("lunamill init --org, with a board the organization already has", () =>
     setup({
       answers: {
         ...FIRST,
-        select: ["7", ...select, "CLAUDE_CODE_OAUTH_TOKEN", "30"],
+        select: [
+          "7",
+          ...select,
+          "CLAUDE_CODE_OAUTH_TOKEN",
+          "github-action",
+          "30",
+        ],
       },
       boards: [{ number: 7, title: "Engineering", ...board }],
       agent,
@@ -1384,6 +1400,113 @@ describe("lunamill init --org, with a board the organization already has", () =>
   });
 });
 
+describe("lunamill init --org, a poller on a server of its own", () => {
+  const HOSTED: Answers = {
+    ...FIRST,
+    select: ["new", "CLAUDE_CODE_OAUTH_TOKEN", "own-server"],
+  };
+  const STEP = [
+    "Left to do:",
+    "  1. Run the poller's image, ghcr.io/lunamill-ai/lunamill-poller:0.4.0, where you host it, with:",
+    "       LUNAMILL_SERVES=acme",
+    "       LUNAMILL_APP_CLIENT_ID=Iv23client",
+    "       LUNAMILL_APP_PRIVATE_KEY=a new private key, which you generate on the App's page:",
+    "       https://github.com/organizations/acme/settings/apps/lunamill-acme",
+    "     It reads the rest from lunamill-preset.yaml in acme/lunamill-config.",
+  ];
+  const filesOf = (s: ReturnType<typeof setup>) =>
+    s.seed.repositories["lunamill-config"]!.files;
+
+  it("offers a schedule first, and asks no interval for a server", async () => {
+    const s = setup({ answers: HOSTED });
+    expect(await s.run()).toBe(0);
+
+    expect(s.selects.at(-1)).toEqual({
+      message: "Where does the organization's poller run?",
+      names: [
+        "A schedule on GitHub Actions, nothing to host. A build starts at the next run, which is often late",
+        "A server you host. A build starts within a minute",
+      ],
+      fallback: undefined,
+    });
+  });
+
+  it("writes a preset with own-server and no interval, and a workflow with the updates' schedule alone", async () => {
+    const s = setup({ answers: HOSTED });
+    await s.run();
+
+    expect(parse(filesOf(s)["lunamill-preset.yaml"]!).builds).toEqual({
+      trigger: "own-server",
+    });
+    const workflow = parse(filesOf(s)[POLLER]!);
+    expect(workflow.on.schedule).toEqual([{ cron: "0 1 * * *" }]);
+    expect(workflow.jobs.poller.uses).toMatch(/poller\.yml@v0\.4\.0$/);
+  });
+
+  it("does not call lunamill-poller.yml the poller where a server is", async () => {
+    const s = setup({ answers: HOSTED });
+    await s.run();
+
+    expect(filesOf(s)["README.md"]).not.toContain("the one poller");
+    expect(filesOf(s)["README.md"]).toContain("The poller acme hosts");
+    expect(s.out.find((l) => l.startsWith("  preset "))).toBe(
+      "  preset    Create acme/lunamill-config, a private repository, with the organization's preset and the workflow that updates Lunamill in it",
+    );
+  });
+
+  it("ends with the step that hosts it, after the developers' steps", async () => {
+    const s = setup({ answers: HOSTED });
+    await s.run();
+
+    const at = s.out.indexOf("Left to do:");
+    expect(s.out.slice(at, at + STEP.length)).toEqual(STEP);
+    expect(s.out.indexOf("       lunamill init")).toBeLessThan(at);
+    printsNoSecret(s.out);
+  });
+
+  it("names the App an earlier run registered", async () => {
+    const s = setup({
+      org: { ...DONE, repositories: {} },
+      answers: { select: ["new", "own-server"], confirm: [false, true] },
+    });
+    expect(await s.run()).toBe(0);
+
+    const at = s.out.indexOf("Left to do:");
+    expect(s.out.slice(at, at + STEP.length)).toEqual(STEP);
+  });
+
+  it("asks nothing and leaves nothing to host where a preset is there, and writes the workflow it needs", async () => {
+    const s = setup({
+      org: {
+        ...DONE,
+        repositories: {
+          "lunamill-config": {
+            isPrivate: true,
+            files: {
+              "README.md": "# lunamill-config\n",
+              "lunamill-preset.yaml": PRESET.replace(
+                "trigger: github-action",
+                "trigger: own-server",
+              ).replace("  poll-minutes: 30\n", ""),
+            },
+          },
+        },
+      },
+      answers: { select: ["new"], confirm: [false, true] },
+      boards: [],
+    });
+    await s.run();
+
+    expect(s.selects.map((x) => x.message)).not.toContain(
+      "Where does the organization's poller run?",
+    );
+    expect(s.out).not.toContain("Left to do:");
+    expect(parse(filesOf(s)[POLLER]!).on.schedule).toEqual([
+      { cron: "0 1 * * *" },
+    ]);
+  });
+});
+
 describe("lunamill init --org, what it creates in lunamill-config", () => {
   it("writes the preset the draft shows, with the board's number and the interval", async () => {
     const s = setup({
@@ -1522,7 +1645,10 @@ describe("lunamill init --org, what it creates in lunamill-config", () => {
 
   it("leaves poll-minutes out of the preset at 5, which is the cron's */5", async () => {
     const s = setup({
-      answers: { ...FIRST, select: ["new", "CLAUDE_CODE_OAUTH_TOKEN", "5"] },
+      answers: {
+        ...FIRST,
+        select: ["new", "CLAUDE_CODE_OAUTH_TOKEN", "github-action", "5"],
+      },
     });
     await s.run();
     const files = s.seed.repositories["lunamill-config"]!.files;
@@ -1567,7 +1693,10 @@ describe("lunamill init --org, what it creates in lunamill-config", () => {
 describe("lunamill init --org, on GitHub Free", () => {
   const free = () =>
     setup({
-      answers: { ...FIRST, select: ["new", "CLAUDE_CODE_OAUTH_TOKEN"] },
+      answers: {
+        ...FIRST,
+        select: ["new", "CLAUDE_CODE_OAUTH_TOKEN", "github-action"],
+      },
       org: { plan: FREE },
     });
 
@@ -1612,6 +1741,7 @@ describe("lunamill init --org, on GitHub Free", () => {
     expect(s.selects.map((x) => x.message)).toEqual([
       "Which board?",
       "What pays for sessions in the cloud?",
+      "Where does the organization's poller run?",
     ]);
     const files = s.seed.repositories["lunamill-config"]!.files;
     expect(files["lunamill-preset.yaml"]).not.toContain("poll-minutes");
@@ -1803,7 +1933,7 @@ describe("lunamill init --org, the coding agent's credential", () => {
     const s = setup({
       answers: {
         ...FIRST,
-        select: ["new", "ANTHROPIC_API_KEY", "30"],
+        select: ["new", "ANTHROPIC_API_KEY", "github-action", "30"],
         secret: [CODE, TOKEN, API_KEY],
       },
     });
@@ -1871,7 +2001,7 @@ describe("lunamill init --org, the coding agent's credential", () => {
     const s = setup({
       answers: {
         ...FIRST,
-        select: ["new", "ANTHROPIC_API_KEY", "30"],
+        select: ["new", "ANTHROPIC_API_KEY", "github-action", "30"],
         secret: [API_KEY],
       },
     });
@@ -1885,7 +2015,7 @@ describe("lunamill init --org, the coding agent's credential", () => {
     const s = setup({
       answers: {
         ...FIRST,
-        select: ["new", "ANTHROPIC_API_KEY", "30"],
+        select: ["new", "ANTHROPIC_API_KEY", "github-action", "30"],
         secret: [API_KEY],
       },
     });
@@ -1929,7 +2059,7 @@ describe("lunamill init --org, the coding agent's credential", () => {
 describe("lunamill init --org, with a coding agent that needs no secret", () => {
   it("asks for none, and stores only the app's key and client ID", async () => {
     const s = setup({
-      answers: { select: ["new", "30"], confirm: [true] },
+      answers: { select: ["new", "github-action", "30"], confirm: [true] },
       tools: (base) => withFakeAgent(base),
     });
     expect(await s.run()).toBe(0);
