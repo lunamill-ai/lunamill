@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { githubCodeHost } from "../src/code-host/github.mts";
 import { GhError } from "../src/lib/gh.mts";
-import { HttpError, type Transport } from "../src/tickets/transport.mts";
+import type { Transport } from "../src/tickets/transport.mts";
 import {
   main,
   updatePoller,
@@ -130,7 +130,7 @@ function github(
       };
     if (call === "POST refs") {
       if (run(["for-each-ref", body.ref]))
-        throw new HttpError(422, "", "Reference already exists");
+        throw new Error("gh: Reference already exists (HTTP 422)");
       return run(["update-ref", body.ref, body.sha]);
     }
     const [, ref] = /^PATCH (refs\/heads\/.+)$/.exec(call) ?? [];
@@ -332,48 +332,23 @@ describe("lunamill update --pull-requests, as an organization's App", () => {
     expect(u.opened).toHaveLength(1);
   });
 
-  it.each<[string, Error, string]>([
-    [
-      "the CLI's line",
-      new GhError("gh api -X POST x: gh: Bad credentials (HTTP 401)", 1),
-      "GitHub answered 401 Bad credentials",
-    ],
-    [
-      "the CLI's line with no text",
-      new GhError("gh api -X POST x: gh: HTTP 502", 1),
-      "GitHub answered 502 Bad Gateway",
-    ],
-    [
-      "the API's answer",
-      new HttpError(403, "GitHub x answered 403", "Resource not accessible"),
-      "GitHub answered 403 Resource not accessible",
-    ],
-    [
-      "the API's answer with no text",
-      new HttpError(502, "GitHub x answered 502"),
-      "GitHub answered 502 Bad Gateway",
-    ],
-    [
-      "an error with no status",
-      new Error("connecting to api.github.com\ncheck your connection\n"),
-      "check your connection",
-    ],
-  ])(
-    "says why GitHub refused the commit, from %s",
-    async (_, error, reason) => {
-      const u = asApp({
-        fails: (call) => (call === "POST commits" ? error : null),
-      });
+  it("opens nothing, pushes nothing, and leaves the update's branch when GitHub refuses the commit", async () => {
+    const u = asApp({
+      fails: (call) =>
+        call === "POST commits" ? new GhError("gh api: gh: HTTP 502", 1) : null,
+    });
 
-      expect(await u.run()).toBe(1);
-      expect(u.out).toEqual([
-        `✗ The commit for Update Lunamill to 0.3.0 could not be made: ${reason}`,
-      ]);
-      expect(u.opened).toEqual([]);
-      expect(u.ran).not.toContain("push");
-      expect(u.branches()).toEqual(["main"]);
-    },
-  );
+    expect(await u.run()).toBe(1);
+    expect(u.out).toEqual([
+      "✗ The commit for Update Lunamill to 0.3.0 could not be made: GitHub answered 502 Bad Gateway",
+    ]);
+    expect(u.opened).toEqual([]);
+    expect(u.ran).not.toContain("push");
+    expect(u.branches()).toEqual(["main"]);
+    expect(u.git(["rev-parse", "--abbrev-ref", "HEAD"]).toString()).toBe(
+      "HEAD\n",
+    );
+  });
 
   it("keeps the pull request before a refused update, opens the one after it, and opens the refused one at the next run", async () => {
     let down = true;

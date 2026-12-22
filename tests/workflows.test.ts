@@ -2143,6 +2143,32 @@ describe("a token of the organization's app, where its key reaches the run", () 
     ]);
     expect(existsSync(join(dir, "lunamill-signing-key"))).toBe(false);
   });
+
+  it("commits an update as the build token's account, signed with the signing key, where there is no app", () => {
+    const open = step(jobs.updates!, "Open the pull requests");
+    const { dir, calls } = sandbox({
+      gh: `echo '{"id":7,"login":"dana","name":"Dana"}'`,
+      git: "",
+      lunamill: "",
+    });
+
+    const r = runScript(open.run!, dir, {
+      GH_TOKEN: "ghp_person",
+      LUNAMILL_APP_SLUG: "",
+      SIGNING_KEY_INPUT: "PRIVATE KEY",
+      RUNNER_TEMP: dir,
+    });
+    expect(r.status).toBe(0);
+    expect(calls()).toEqual([
+      "gh api user",
+      "git config --global user.name Dana",
+      "git config --global user.email 7+dana@users.noreply.github.com",
+      "git config --global gpg.format ssh",
+      `git config --global user.signingkey ${join(dir, "lunamill-signing-key")}`,
+      "git config --global commit.gpgsign true",
+      "lunamill update --pull-requests",
+    ]);
+  });
 });
 
 describe("what each job's token of the app may do", () => {

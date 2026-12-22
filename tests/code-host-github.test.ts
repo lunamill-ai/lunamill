@@ -2365,11 +2365,17 @@ describe("a commit made on GitHub, which signs it", () => {
     ]);
   });
 
-  it("throws any other error on the branch as it came, and moves nothing", async () => {
-    const refused = new Error("gh: Forbidden (HTTP 403)");
-    const { make, calls } = making([[/POST \S+git\/refs/, refused]]);
+  it.each([
+    "Forbidden (HTTP 403)",
+    "Repository rule violations found (HTTP 422)",
+  ])(
+    "throws any other error on the branch as it came, and moves nothing: %s",
+    async (said) => {
+      const refused = new Error(`gh: ${said}`);
+      const { make, calls } = making([[/POST \S+git\/refs/, refused]]);
 
-    await expect(make()).rejects.toBe(refused);
-    expect(calls().at(-1)![0]).toBe("POST repos/acme/widgets/git/refs");
-  });
+      await expect(make()).rejects.toBe(refused);
+      expect(calls().at(-1)![0]).toBe("POST repos/acme/widgets/git/refs");
+    },
+  );
 });

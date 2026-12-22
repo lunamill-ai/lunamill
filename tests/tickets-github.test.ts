@@ -11,10 +11,12 @@ import {
   type IssuesPage,
   type RawIssue,
 } from "../src/tickets/github.mts";
+import { GhError } from "../src/lib/gh.mts";
 import {
-  HttpError,
+  answerOf,
   fetchTransport,
   ghTransport,
+  HttpError,
   nextLink,
   statusOf,
   type Transport,
@@ -1609,5 +1611,37 @@ describe("GitHub adapter: ticket states", () => {
     expect(calls[1]).toContain("after=c1");
     expect(calls[2]).not.toContain("after=");
     expect(calls[3]).toContain("after=o1");
+  });
+});
+
+describe("what went wrong with a call, in a few words", () => {
+  it.each<[string, Error, string]>([
+    [
+      "the CLI's line",
+      new GhError("gh api -X POST x: gh: Bad credentials (HTTP 401)", 1),
+      "GitHub answered 401 Bad credentials",
+    ],
+    [
+      "the CLI's line with no text",
+      new GhError("gh api -X POST x: gh: HTTP 502", 1),
+      "GitHub answered 502 Bad Gateway",
+    ],
+    [
+      "the API's answer",
+      new HttpError(403, "GitHub x answered 403", "Resource not accessible"),
+      "GitHub answered 403 Resource not accessible",
+    ],
+    [
+      "the API's answer with no text",
+      new HttpError(502, "GitHub x answered 502"),
+      "GitHub answered 502 Bad Gateway",
+    ],
+    [
+      "an error with no status",
+      new Error("connecting to api.github.com\ncheck your connection\n"),
+      "check your connection",
+    ],
+  ])("gives it from %s", (_, error, said) => {
+    expect(answerOf(error)).toBe(said);
   });
 });

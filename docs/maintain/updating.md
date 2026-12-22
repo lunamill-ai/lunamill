@@ -9,7 +9,7 @@ afterward.
 Your repository names one exact version of Lunamill, in its
 [lock](../reference/glossary.md#lock), `.lunamill/config.lock`, and the two
 workflow files. Every `lunamill`
-command run there, on any machine and in the cloud, runs that version.
+command run there runs that version.
 
 1. Lunamill's update job runs at 01:00, 13:00, and 19:00 UTC. When a newer
    release is out, it opens one pull request.
@@ -43,8 +43,8 @@ acme/lunamill-config 3f2a91c → 8d04e7b
 ✓ Wrote 9 files. Commit them on a branch and open a pull request.
 ```
 
-To see whether you are behind without changing anything, run
-`lunamill doctor`:
+It raises Lunamill and each preset to its newest. To see whether you are
+behind without changing anything, run `lunamill doctor`:
 
 ```text
 ? Lunamill 0.2.0. 0.3.0 is released: merge its pull request, or run lunamill update
@@ -77,16 +77,15 @@ an approval policy. A preset's `run:` line that names
 
 **A check that names its own folder isn't changed.** If a check of yours,
 or a preset's, reads a file by a path such as
-`.claude/approval-policies/licenses/allowed.json`, change it before you
-merge the update to read the file beside the check, which works in both
-layouts:
+`.claude/approval-policies/licenses/allowed.json`, change it to read
+the file beside the check before you merge the update:
 
 ```ts
 readFileSync(new URL("allowed.json", import.meta.url), "utf8");
 ```
 
-The [poller](../reference/glossary.md#poller) and the `lunamill` command on
-each machine don't move with it, so you update both by hand:
+The update doesn't reach the [poller](../reference/glossary.md#poller) or
+the `lunamill` command on each machine, so you update both by hand:
 
 ```mermaid
 flowchart TD
@@ -122,8 +121,8 @@ after the move depends on which poller it is:
   `not polling: no .claude/lunamill.lock on main yet`. Run the 0.2.0
   image ([Hosting the poller](../cloud/hosting-the-poller.md)).
 
-Where `builds.trigger` is `manual`, or `github-action` with no
-`lunamill-poller.yml` in your organization, there is no poller to raise.
+With no `lunamill-poller.yml` in your organization, and `builds.trigger`
+`manual` or `github-action`, there is no poller to raise.
 
 **Then install Lunamill again on each machine** that works in the
 repository ([Update it](../get-started/install.md#update-it)).

@@ -715,8 +715,8 @@ export function githubCodeHost(o: {
       try {
         await make("refs", { ref: `refs/heads/${branch}`, sha });
       } catch (error) {
-        // 422 is a branch that is already there.
-        if (statusOf(error) !== 422) throw error;
+        // GitHub answers 422 for a rule that refuses the branch too.
+        if (!/Reference already exists/i.test(String(error))) throw error;
         await t.rest("PATCH", `${API}/git/refs/heads/${branch}`, {
           body: { sha, force: true },
         });
