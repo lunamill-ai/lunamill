@@ -1,8 +1,7 @@
 # Host the poller
 
 Run the [poller](../reference/glossary.md#poller) on a server of yours,
-and a build starts within about a minute of a ticket's move to Ready. One
-poller serves your whole organization, or one repository.
+and a build starts within about a minute of a ticket's move to Ready.
 
 ## What it needs
 
@@ -22,15 +21,18 @@ How many you host depends on where your repositories are:
 
 An owner of the organization does this, once `lunamill init --org` has
 [set it up](../get-started/organization.md#set-an-organization-up-once).
-Until now a schedule in `acme/lunamill-config`, where `acme` is your
-organization, has started your builds. It keeps doing so until step 4.
+If you chose a server you host there, stop after step 2: the rest is done.
+Otherwise a schedule in `acme/lunamill-config`, where `acme` is your
+organization, starts your builds until step 4.
 
 1. **Make a key for the server.** The poller signs in as your
    organization's App, with a key of its own:
    [A key for a poller you host](../integrations/github-organizations.md#a-key-for-a-poller-you-host).
 2. **Run the image,** with your organization's name in `LUNAMILL_SERVES`.
-   In place of `0.3.0`, write the version after `poller.yml@v` in
-   `.github/workflows/lunamill-poller.yml` of `acme/lunamill-config`:
+   First stop any poller that one of its repositories hosts for itself, so
+   no ticket is started twice. In place of `0.3.0`, write the version after
+   `poller.yml@v` in `.github/workflows/lunamill-poller.yml` of
+   `acme/lunamill-config`:
 
    ```bash
    export LUNAMILL_APP_PRIVATE_KEY="$(cat FILE.pem)"
@@ -49,9 +51,9 @@ organization, has started your builds. It keeps doing so until step 4.
 
 3. **Try it on one repository.** Set
    [`builds.trigger`](../reference/config/builds.md#builds) in its
-   `.lunamill/config.yaml`, run `lunamill sync`, and merge both files. The
-   poller starts that repository's builds, and the schedule leaves it
-   alone:
+   `.lunamill/config.yaml`, run `lunamill sync`, and merge the config and
+   its lock. The poller starts that repository's builds, and the schedule
+   leaves it alone:
 
    ```yaml
    builds:
@@ -60,12 +62,11 @@ organization, has started your builds. It keeps doing so until step 4.
 
 4. **Turn it on for the rest.** Set the same trigger in
    `lunamill-preset.yaml` of `acme/lunamill-config`, and take out
-   `poll-minutes`, which only a schedule uses. Lunamill opens a pull
-   request with the change in each repository that follows the preset, and
-   the poller takes over each one as you merge it.
+   `poll-minutes`. Once you merge it, Lunamill's
+   [next update run](../maintain/updating.md#what-happens) opens a pull
+   request in each repository that follows the preset, and the poller takes
+   over each one as you merge its own.
 
-A repository that had a poller of its own no longer needs it: stop that
-one before you merge the change there, so no ticket is started twice.
 [Turn the organization's schedule off](#turn-the-organizations-schedule-off)
 once every repository has moved.
 
@@ -75,14 +76,15 @@ Run `lunamill init` and choose "A server you host" when it asks where the
 poller runs. It writes the trigger into `.lunamill/config.yaml`, opens a
 pull request, and prints the image and the values to run it with. Or set
 [`builds.trigger`](../reference/config/builds.md#builds) yourself, run
-`lunamill sync`, and merge both files:
+`lunamill sync`, and merge the config and its lock:
 
 ```yaml
 builds:
   trigger: own-server # the poller you host starts the builds
 ```
 
-Then run the image, at the `version:` in your `.lunamill/config.lock`:
+Then run the image. In place of `0.3.0`, write the version of Lunamill
+`.lunamill/config.lock` names:
 
 ```bash
 export LUNAMILL_BOARD_TOKEN=YOUR_TOKEN
@@ -93,9 +95,11 @@ docker run -d --restart unless-stopped \
 ```
 
 `YOUR_TOKEN` is the access token you gave `lunamill init`, which it keeps in
-[a file on your machine](../security/credentials.md#the-file-on-your-machine).
+[a file on your machine](../security/credentials.md#the-file-on-your-machine),
+or one [you make](../security/credentials.md#secrets).
 In an organization `lunamill init --org` set up, there is no such token:
-give the poller the App's two variables, as in step 2 above.
+give the poller the App's two variables, with a key an owner makes, as in
+steps 1 and 2 above.
 
 **It worked when** its log shows your board's number:
 
@@ -122,8 +126,8 @@ each new version of the image comes as a pull request.
 This is optional: a schedule with no repository left to serve starts
 nothing, but each run still bills a minute. Once every repository that
 follows the preset has merged the change, and none sets `github-action`
-itself, take the poller's `cron` line out of `.github/workflows/lunamill-poller.yml` in
-`acme/lunamill-config`. Keep the `0 1 * * *` line, which opens the pull
+itself, take the poller's `cron` line out of
+`.github/workflows/lunamill-poller.yml` in `acme/lunamill-config`. Keep the `0 1 * * *` line, which opens the pull
 request for each new version of Lunamill:
 
 ```yaml
@@ -136,21 +140,22 @@ on:
 ### Stop hosting it
 
 Set [`builds.trigger`](../reference/config/builds.md#builds) to
-`github-action` or `manual`, in the preset or the repository's config,
-and merge it. An organization that turned its schedule off puts the
-`cron` line back. Then stop the container, and delete
+`github-action` or `manual` wherever it says `own-server`, in the preset
+and in any repository's own config, and merge it. An organization that
+turned its schedule off puts back the `cron` line, which
+[`lunamill preset check`](../concepts/presets.md#checking-and-releasing)
+prints. Then stop the container, and delete
 [the server's key](../integrations/github-organizations.md#a-key-for-a-poller-you-host)
 if it had one.
 
 ## How it works
 
-It reads your board once a minute, and never exits:
+It reads your board once a minute:
 [The poller](builds-from-the-board.md#the-poller) says what it does.
 
-**An organization's poller leaves two kinds of repository alone:** one
-that doesn't follow the organization's preset, and one with
-`builds.trigger: manual` in its own `.lunamill/config.yaml`. Its log names
-each, and why.
+**An organization's poller leaves a repository alone** when it doesn't
+follow the organization's preset, or when its trigger is `github-action` or
+`manual`. Its log names each one with a ticket in Ready, and why.
 
 ## When something goes wrong
 

@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
 import { asIssue } from "./ticket-fixture.ts";
 import { readFileSync, rmSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -2621,7 +2622,7 @@ describe("one pass for every repository on an organization's board", () => {
         "a setting it uses has a fault",
         HOSTED_PRESET.replace("board: 12", "board: twelve"),
         expect.stringMatching(
-          /^lunamill-preset\.yaml in acme\/lunamill-config on trunk: tickets\.board: /,
+          /^lunamill-preset\.yaml in acme\/lunamill-config on trunk: tickets\.board: .*number/,
         ),
       ],
       [
@@ -2793,6 +2794,64 @@ describe("one pass for every repository on an organization's board", () => {
         started("acme/web"),
         "not polling: acme is a personal account. Set LUNAMILL_SERVES to one repository of it, such as acme/shop.",
       ]);
+    });
+
+    it("signs in as the organization's app for every read and write, with one token across passes", async () => {
+      const { privateKey } = generateKeyPairSync("rsa", {
+        modulusLength: 2048,
+        privateKeyEncoding: { type: "pkcs1", format: "pem" },
+        publicKeyEncoding: { type: "spki", format: "pem" },
+      });
+      const o = poller(["acme/web"], {
+        token: null,
+        env: {
+          LUNAMILL_APP_CLIENT_ID: "Iv23client",
+          LUNAMILL_APP_PRIVATE_KEY: privateKey,
+        },
+      });
+      const github = o.d.fetch;
+      const signIns: string[] = [];
+      const used = new Set<string | null>();
+      o.d.fetch = async (input, init) => {
+        const url = String(input);
+        if (/\/installation$|\/access_tokens$/.test(url)) {
+          signIns.push(url.replace("https://api.github.com/", ""));
+          return answer(200, {
+            id: 7,
+            token: "ghs_app",
+            expires_at: new Date(NOW + 60 * 60_000).toISOString(),
+          });
+        }
+        if (!url.endsWith("/users/acme"))
+          used.add(new Headers(init?.headers).get("authorization"));
+        return github(input, init);
+      };
+
+      await o.pass();
+      await o.pass();
+
+      expect(signIns).toEqual([
+        "orgs/acme/installation",
+        "app/installations/7/access_tokens",
+      ]);
+      expect([...used]).toEqual(["Bearer ghs_app"]);
+      expect(o.dispatches()[0]).toEqual(["acme/web", build("trunk")]);
+      expect(o.logs.join("\n")).not.toMatch(/ghs_|PRIVATE KEY|eyJ/);
+    });
+
+    it("reads the board by the preset's own column, label, and hourly cap", async () => {
+      const o = poller(["acme/web"], {
+        preset: `${HOSTED_PRESET.replace("ready: Ready", "ready: Go").replace(
+          "  columns:",
+          "  labels:\n    lunamill: factory\n  columns:",
+        )}\n  max-per-hour: 3`,
+      });
+
+      await o.pass();
+
+      expect(o.logs[0]).toBe(
+        'config from lunamill-preset.yaml in acme/lunamill-config on trunk: board 12, ready column "Go", label "factory", 3 builds an hour in each repository',
+      );
     });
 
     it("polls nothing with nothing to sign in with, and counts it", async () => {

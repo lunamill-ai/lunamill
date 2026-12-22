@@ -121,11 +121,10 @@ says where):
   It never expires by itself.
 
 **A [poller you host](../cloud/hosting-the-poller.md) holds a key of its
-own on its server.** Whoever can read that server's settings can act as
-the App the same way, even though the poller itself makes only tokens that
-can't push. Delete that key
-([A key for a poller you host](../integrations/github-organizations.md#a-key-for-a-poller-you-host)),
-and your workflows keep working with theirs.
+own on its server,** and whoever can read that server's settings can act
+as the App the same way.
+[A key for a poller you host](../integrations/github-organizations.md#a-key-for-a-poller-you-host)
+says how to take it back.
 
 On your personal account, anyone who can push a branch can read the
 repository's secrets the same way.

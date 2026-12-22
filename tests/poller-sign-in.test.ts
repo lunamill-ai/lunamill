@@ -190,7 +190,7 @@ describe("a pass that can't sign in", () => {
     expect(p.logs[0]).not.toContain("hunter2");
   });
 
-  it("makes a new token after GitHub refuses the one it has, and logs none of them", async () => {
+  it("makes a new token after GitHub refuses the one it has, and logs neither", async () => {
     const g = github();
     const p = poller(g);
 

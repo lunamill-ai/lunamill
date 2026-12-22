@@ -61,7 +61,8 @@ with a key of its own, which GitHub shows once:
    `LUNAMILL_APP_CLIENT_ID`.
 2. Under "Private keys", choose "Generate a private key". The `.pem` file
    your browser downloads holds the poller's `LUNAMILL_APP_PRIVATE_KEY`.
-3. Delete the file once the poller runs.
+3. Delete the file once the poller runs. A new container needs the key
+   again, so keep it in your host's secrets, or make another.
 
 Whoever can read the server's settings can act as the App on every
 repository it is installed on, pushing code included. If that may have

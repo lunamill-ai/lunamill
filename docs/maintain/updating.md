@@ -60,19 +60,20 @@ commit. To see whether you are behind without changing anything, run
 
 ## Lunamill's files moved in 0.2.0
 
-An update from before 0.2.0 moves Lunamill's own files from `.claude/` to
-`.lunamill/`
+Updating from a version before 0.2.0 moves Lunamill's own files from
+`.claude/` to `.lunamill/`
 ([Where Lunamill's files are](../concepts/README.md#where-lunamills-files-are)),
-and its description lists each one. Around that one update, do three
+and the pull request lists each one. Around that one update, do three
 things by hand:
 
 1. **Before you merge it, raise the poller to 0.2.0 or later,** if you have
    one: merge the pull request that raises `lunamill-poller.yml` in your
    organization's `lunamill-config`, or run the newer image of
-   [a poller you host](../cloud/hosting-the-poller.md). An older one can't
-   read the moved files.
-2. **In the update's pull request, fix any check of yours that names its
-   own folder,** such as `.claude/approval-policies/licenses/allowed.json`.
+   [a poller you host](../cloud/hosting-the-poller.md). A schedule in the
+   repository's own `lunamill.yml` moves with the update.
+2. **In the update's pull request, fix any check, yours or a preset's,
+   that names its own folder,** such as
+   `.claude/approval-policies/licenses/allowed.json`.
    Read the file beside the check, which works in both layouts:
 
    ```ts
