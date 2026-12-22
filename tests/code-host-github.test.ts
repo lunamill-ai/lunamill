@@ -1673,6 +1673,7 @@ describe("an organization, on GitHub", () => {
     expect(await o.installation("Iv23client")).toEqual({
       id: 52811,
       app: "lunamill-acme",
+      slug: "lunamill-acme",
       all: false,
       page: "https://github.com/organizations/acme/settings/installations/52811",
     });
@@ -1863,6 +1864,9 @@ describe("an organization, on GitHub", () => {
   });
 
   it("gives the page that lists the organization's apps", () => {
+    expect(org([]).o.appPage("lunamill-acme")).toBe(
+      "https://github.com/organizations/acme/settings/apps/lunamill-acme",
+    );
     expect(org([]).o.appsPage()).toBe(
       "https://github.com/organizations/acme/settings/apps",
     );

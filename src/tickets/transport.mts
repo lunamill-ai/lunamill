@@ -170,7 +170,8 @@ export function nextLink(link: string | null): string | null {
 /** The API called with a token, as the poller does. Each call gives up
  * after `timeoutMs`. */
 export function fetchTransport(options: {
-  token: string;
+  /** Null asks with no sign-in. */
+  token: string | null;
   fetch: typeof fetch;
   timeoutMs?: number;
   userAgent?: string;
@@ -183,7 +184,9 @@ export function fetchTransport(options: {
     const response = await options.fetch(url, {
       method,
       headers: {
-        Authorization: `Bearer ${options.token}`,
+        ...(options.token === null
+          ? {}
+          : { Authorization: `Bearer ${options.token}` }),
         Accept: "application/vnd.github+json",
         "User-Agent": options.userAgent ?? "lunamill",
       },

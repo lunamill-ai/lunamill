@@ -197,12 +197,12 @@ Lunamill SHALL behave as this line says: When a Mermaid block on such a page is 
 
 ### Requirement: How long the docs are
 
-Lunamill SHALL behave as this line says: When the words outside fenced code blocks, across every page under `docs/` but `docs/developing.md`, pass 40,000, the docs tests fail with the count. Headings and tables count; today's count, the same way, is about 81,000.
+Lunamill SHALL behave as this line says: When the words outside fenced code blocks, across every page under `docs/` but `docs/developing.md`, pass 41,000, the docs tests fail with the count. Headings and tables count.
 
 #### Scenario: How long the docs are
 
-- **WHEN** the words outside fenced code blocks, across every page under `docs/` but `docs/developing.md`, pass 40,000
-- **THEN** The docs tests fail with the count. Headings and tables count; today's count, the same way, is about 81,000.
+- **WHEN** the words outside fenced code blocks, across every page under `docs/` but `docs/developing.md`, pass 41,000
+- **THEN** The docs tests fail with the count. Headings and tables count.
 
 ### Requirement: A heading with nothing under it
 

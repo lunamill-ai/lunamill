@@ -207,9 +207,10 @@ export type Settings = {
     trigger: (typeof TRIGGERS)[number];
     /** How often the scheduled poller checks the board. */
     pollMinutes: (typeof POLL_MINUTES)[number];
-    /** The repository whose scheduled poller starts the builds here, when
-     * it is not this one: a preset's that holds its organization's poller.
-     * The lock's pins say so, never the settings file. */
+    /** The repository whose poller starts the builds here, when it is not
+     * this one: a preset's that holds its organization's poller. With
+     * `own-server` that poller runs on a server its owner hosts, and reads
+     * the preset there. The lock's pins say so, never the settings file. */
     pollerIn?: string;
     /** How many builds either poller starts in any one hour. */
     maxPerHour: number;
@@ -1976,7 +1977,7 @@ export async function resolveFiles(
       parseSettings(isObj(own) ? resolution.raw : own, exists, BUILT, {
         partial,
       }),
-      P.pollerOf(presets),
+      servedFrom(P, presets),
     );
   } catch (e) {
     throw e instanceof SettingsError
@@ -2005,12 +2006,26 @@ export async function resolveFiles(
   };
 }
 
-/** The settings with the repository whose poller starts their builds,
- * which stands in for their own only when a schedule starts them. */
-function withPoller(s: Settings, pollerIn: string | undefined): Settings {
-  return pollerIn && s.builds.trigger === "github-action"
-    ? { ...s, builds: { ...s.builds, pollerIn } }
-    : s;
+/** Gives the repository whose poller starts the builds under settings, by
+ * the presets pinned, or undefined when it is their own repository's. */
+const servedFrom =
+  (P: typeof import("./preset.mts"), pins: import("./preset.mts").Pinned[]) =>
+  (s: Settings): string | undefined => {
+    if (s.builds.trigger === "github-action") return P.pollerOf(pins);
+    return s.builds.trigger === "own-server" &&
+      P.followsOrganization(pins, s.repository)
+      ? `${s.repository.split("/")[0]}/${P.CONFIG}`
+      : undefined;
+  };
+
+/** The settings with the repository whose poller starts their builds, when
+ * it is not their own. */
+function withPoller(
+  s: Settings,
+  from: (s: Settings) => string | undefined,
+): Settings {
+  const pollerIn = from(s);
+  return pollerIn ? { ...s, builds: { ...s.builds, pollerIn } } : s;
 }
 
 /** A fault the settings' check found in a value a preset gave, named by
@@ -2100,7 +2115,7 @@ async function fromLock(
   return {
     settings: withPoller(
       parseSettings(parsed.settings, d.exists),
-      P.pollerOf(parsed.presets),
+      servedFrom(P, parsed.presets),
     ),
     text,
   };

@@ -95,6 +95,19 @@ describe("a hosted poller, in remove", () => {
     ]);
   });
 
+  it("is not named where the repository's organization hosts it", () => {
+    const c = withTrigger("own-server");
+    const { settings } = c;
+    const served = {
+      ...c,
+      settings: {
+        ...settings!,
+        builds: { ...settings!.builds, pollerIn: "acme/lunamill-config" },
+      },
+    };
+    expect(setup.leftovers!(served)).toEqual([]);
+  });
+
   it.each(["github-action", "manual"])(
     "is not named with the %s trigger",
     (trigger) => {

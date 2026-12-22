@@ -17,11 +17,11 @@ Lunamill SHALL behave as this line says: When `builds.trigger` is `github-action
 
 ### Requirement: Not started, with a hosted poller
 
-Lunamill SHALL behave as this line says: When `builds.trigger` is `own-server`, `lunamill status` flags it "not started, is the poller running?" after 5 minutes, as today.
+Lunamill SHALL behave as this line says: When `builds.trigger` is `own-server` and the repository does not follow its organization's preset, `lunamill status` flags it "not started, is the poller running?" after 5 minutes, as today.
 
 #### Scenario: Not started, with a hosted poller
 
-- **WHEN** `builds.trigger` is `own-server`
+- **WHEN** `builds.trigger` is `own-server` and the repository does not follow its organization's preset
 - **THEN** `lunamill status` flags it "not started, is the poller running?" after 5 minutes, as today.
 
 ### Requirement: A ticket's pull requests in status
@@ -95,3 +95,12 @@ Lunamill SHALL behave as the scenario below says, in the Spec line's own words.
 
 - **WHEN** `lunamill status` prints a token line
 - **THEN** each GitHub access token line comes after #81's line on the Claude token when both print, the day's line before the older secrets' line, and they are read once, with #81's, so a failed read prints none of them and changes nothing else `status` prints or its exit status.
+
+### Requirement: Not started, with an organization's hosted poller
+
+Lunamill SHALL behave as the scenario below says, in the Spec line's own words.
+
+#### Scenario: Not started, with an organization's hosted poller
+
+- **WHEN** `builds.trigger` is `own-server` and the repository follows its organization's preset
+- **THEN** `lunamill status` flags a Ready ticket "not started, is the poller ORG hosts running?" after 5 minutes, ORG being its owner. Otherwise the flag is as today.

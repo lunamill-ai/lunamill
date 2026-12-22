@@ -106,9 +106,9 @@ export type Runner = {
   organizationSecretNames(): Promise<string[]>;
   /** The same secrets, each with when it was last stored. */
   organizationSecrets(): Promise<StoredSecret[]>;
-  /** The names of the variables the repository's organization shares
-   * with it. Not called on a repository a person owns. */
-  organizationVariableNames(): Promise<string[]>;
+  /** The variables the repository's organization shares with it, each
+   * value by its name. Not called on a repository a person owns. */
+  organizationVariables(): Promise<Record<string, string>>;
   /** The names of the organization's secrets for the dependency bot that
    * reach this repository, which private ones do only when it is private,
    * or null when the organization will not list them. Not called on a

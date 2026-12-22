@@ -14,8 +14,7 @@
 // token reaches the CLI on standard input alone.
 import { appendFileSync } from "node:fs";
 import { runToken, signIn } from "./code-host/index.mts";
-import { APP_CLIENT_ID } from "./init-org.mts";
-import { APP_KEY } from "./parts.mts";
+import { APP_CLIENT_ID, APP_KEY } from "./parts.mts";
 import { gh, ghIn, type Gh, type GhIn } from "./lib/gh.mts";
 import * as say from "./lib/output.mts";
 

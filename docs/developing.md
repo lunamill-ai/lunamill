@@ -89,7 +89,7 @@ in these docs.
 | A cloud run as three jobs, Prepare, Session, and Publish, with no sign-in beside the AI: a build, a review, an answer, a conflict, and a dependency                             | Built. Not yet run end to end                       |
 | [`cloud.allowed-hosts`](reference/config/cloud.md#cloudallowed-hosts), the hosts a session in the cloud may reach                                                               | Working                                             |
 | The review's verdict taken from its own run, and no comment                                                                                                                     | Working                                             |
-| An organization's one poller, in the repository that holds its preset                                                                                                           | Working                                             |
+| An organization's one poller, in the repository that holds its preset or on a server it hosts                                                                                   | Working                                             |
 | `init` choosing the repository from the checkout's remotes, reading presets before it asks, running the gate, and opening the setup pull request                                | Working                                             |
 | The verdict made a required check by the first run after a repository's setup merges, with `lunamill enroll`                                                                    | Working                                             |
 | [Approval policies](reviews/approval-policies.md): checks whose findings wait for a person's `policy-override`                                                                  | Built. Not yet run end to end                       |
@@ -502,7 +502,8 @@ A command that a workflow also runs, such as `lunamill pr`, does not read
 the config there, so an unreadable config file cannot fail the
 workflow's step; it asks for the default. Both pollers read only the
 config they use, the ticket system included: a scheduled pass from its
-checkout, and the poller you host from the lock on the default branch.
+checkout, and the poller you host from the lock on the default branch, or
+for an organization from the preset in its `lunamill-config`.
 Each names the code host and the runner itself, GitHub and GitHub
 Actions.
 

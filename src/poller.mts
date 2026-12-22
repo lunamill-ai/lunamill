@@ -8,15 +8,17 @@
 // the organization's preset, and starts the builds of every repository
 // with a ticket in the Ready column of the one board.
 //
-// Hosted, its environment is LUNAMILL_REPOSITORY (owner/name) and
-// LUNAMILL_BOARD_TOKEN (a classic token with the repo and project scopes,
-// or a fine-grained one that can also write Actions: it starts the
-// workflow). It has no checkout, so at every pass it reads the settings
-// the scheduled pass reads from the lock on the default branch.
+// Hosted, its environment is LUNAMILL_SERVES and what it signs in with: its
+// organization's app, or LUNAMILL_BOARD_TOKEN (a classic token with the
+// repo and project scopes, or a fine-grained one that can also write
+// Actions: it starts the workflow). It has no checkout, so at every pass it
+// reads the settings a scheduled pass reads: for one repository
+// (owner/name) from the lock on its default branch, and for a whole
+// organization from the preset in its lunamill-config.
 //
 // Once started it never exits on its own: a host that deploys every
 // component together can fail the whole deploy when a worker exits during
-// a rollout. The one exit is at start, with no repository to read.
+// a rollout. The one exit is at start, with nothing it could serve.
 //
 // It names the code host and the runner itself, GitHub and GitHub Actions,
 // each over the `fetch` transport, since it runs with no `gh`.
@@ -27,6 +29,7 @@ import { readFileSync } from "node:fs";
 import {
   columnsOf,
   loadSettings,
+  readYaml,
   MAX_PER_HOUR,
   parseSettings,
   presetEntriesOf,
@@ -68,6 +71,8 @@ import {
 import { byBoard } from "./lib/next-tickets.mts";
 import { linkPulls, ownLinks } from "./lib/pull-tickets.mts";
 import * as say from "./lib/output.mts";
+import { BOARD_TOKEN, signInWith, type AppToken } from "./poller-sign-in.mts";
+import type { Pinned } from "./preset.mts";
 import { oldPathOf, readEitherAsync } from "./lib/old-layout.mts";
 
 /** The image each release publishes the hosted poller as. */
@@ -209,11 +214,22 @@ export type State = {
   /** Whether the hosted poller has looked for the variables it no longer
    * reads. */
   retiredChecked?: boolean;
+  /** The app's token, while it lasts. */
+  app?: AppToken;
+  /** What the code host said the name it serves is: an organization, or
+   * the reason it can't be served. */
+  account?: { reason: string | null };
+  /** The last line an organization's poller logged for each repository. */
+  lines?: Map<string, string>;
 };
 
 export type Deps = {
-  /** The repository whose issues it starts, as owner/name. */
+  /** The repository whose issues it starts, as owner/name; for an
+   * organization, the one that holds its preset. */
   repository: string;
+  /** The organization a hosted poller serves, when it is not one
+   * repository's. */
+  organization?: string;
   fetch: typeof fetch;
   env: Record<string, string | undefined>;
   now: () => number;
@@ -288,11 +304,9 @@ export async function sources(d: Deps, c: Config) {
  * and the lock cannot say: one missing, unreadable, from a release that
  * recorded no settings, or not pinning a preset the file lists. */
 async function triggerInEffect(
-  file: (repository: string, path: string) => Promise<string | null>,
-  repository: string,
+  read: (path: string) => Promise<string | null>,
 ): Promise<string | null> {
   try {
-    const read = (path: string) => file(repository, path);
     const found = await readEitherAsync(read, CONFIG_FILE);
     if (found === null) return null;
     const { load } = await import("js-yaml");
@@ -530,8 +544,8 @@ function envOf(s: OnceSettings, d: Deps): Deps["env"] {
   };
 }
 
-/** The settings the hosted poller uses, from the lock's `settings`, and
- * nothing else: a key or value it does not use, from a newer release or
+/** The settings the hosted poller uses, from a lock's `settings` or a
+ * preset, and nothing else: a key or value it does not use, from a newer release or
  * not, is left out before they are checked. */
 function used(raw: Record<string, unknown>): Record<string, unknown> {
   const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -561,6 +575,7 @@ function used(raw: Record<string, unknown>): Record<string, unknown> {
  * beside the lock's when a setting it uses can't be read. */
 export async function hostedSettings(
   text: string,
+  repository: string,
   branch: string,
   own: string,
   file?: string,
@@ -578,6 +593,12 @@ export async function hostedSettings(
     lock = P.readLock(text, load);
   } catch (e) {
     return { reason: fault((e as Error).message.split("\n")[0]!, "") };
+  }
+  if (P.followsOrganization(lock.presets, repository)) {
+    const owner = repository.split("/")[0];
+    return {
+      reason: `${repository} follows the preset in ${owner}/${P.CONFIG}, so the poller for ${owner} starts its builds. To host that one, set LUNAMILL_SERVES=${owner}`,
+    };
   }
   if (!lock.settings)
     return {
@@ -614,19 +635,94 @@ export async function hostedSettings(
   return { settings };
 }
 
-/** One pass of the hosted poller: the settings from the lock on the
- * default branch, then the board as `tick` reads it. It never throws. */
-export async function hosted(d: Deps, state: State): Promise<void> {
-  const token = d.env.LUNAMILL_BOARD_TOKEN?.trim();
-  if (!token) {
-    d.log("not polling: LUNAMILL_BOARD_TOKEN not set");
-    state.failuresInARow += 1;
-    return;
+/** Logs why the hosted poller polls nothing: at the first pass where the
+ * reason holds, and then in its hourly heartbeat. */
+function notPolling(d: Deps, state: State, reason: string): void {
+  if (reason !== state.reason) {
+    d.log(`not polling: ${reason}`);
+    state.lastHeartbeat = d.now();
+  } else if (d.now() - state.lastHeartbeat >= HOUR) {
+    d.log(`heartbeat: not polling: ${reason}`);
+    state.lastHeartbeat = d.now();
   }
-  const { codeHost, file } = reader(d, token);
+  state.reason = reason;
+}
+
+function readFailed(d: Deps, state: State, error: unknown): void {
+  state.failuresInARow += 1;
+  d.log(
+    `read failed (${state.failuresInARow} in a row): ${error instanceof CredentialError ? error.message : String(error)}`,
+  );
+}
+
+/** `d` with the token this pass signs in with, or null once it has logged
+ * why there is none. A token the code host refuses is not kept. */
+async function signedIn(d: Deps, state: State): Promise<Deps | null> {
+  let signed: Awaited<ReturnType<typeof signInWith>>;
+  try {
+    signed = await signInWith({
+      serves: d.organization ?? d.repository,
+      fetch: d.fetch,
+      env: d.env,
+      now: d.now,
+      kept: state.app,
+    });
+  } catch (error) {
+    readFailed(d, state, error);
+    return null;
+  }
+  if ("reason" in signed) {
+    state.failuresInARow += 1;
+    notPolling(d, state, signed.reason);
+    return null;
+  }
+  state.app = signed.app;
+  return {
+    ...d,
+    env: { ...d.env, [BOARD_TOKEN]: signed.token },
+    fetch: async (input, init) => {
+      const response = await d.fetch(input, init);
+      if (response.status === 401) state.app = undefined;
+      return response;
+    },
+  };
+}
+
+/** Names the variables set that the hosted poller no longer reads, once. */
+function nameRetired(d: Deps, state: State, branch: string): void {
+  if (state.retiredChecked) return;
+  state.retiredChecked = true;
+  const set = RETIRED.filter((name) => d.env[name]?.trim());
+  if (set.length)
+    d.log(
+      `${set.join(", ")} ${set.length === 1 ? "is" : "are"} no longer read: the config on ${branch} is. Take ${set.length === 1 ? "it" : "them"} out of the poller's environment.`,
+    );
+}
+
+/** Logs the settings a hosted poller read, when they differ from the last
+ * it logged. `each` ends the line. */
+function logSettings(
+  d: Deps,
+  state: State,
+  s: OnceSettings,
+  from: string,
+  each = "",
+): void {
+  const line = `config from ${from}: board ${s.board}, ready column "${s.ready}", label "${s.lunamill}", ${s.maxPerHour ?? FIRE_LIMIT} builds an hour${each}`;
+  if (line !== state.settingsLine) d.log(line);
+  state.settingsLine = line;
+}
+
+/** One pass of the hosted poller for one repository: the settings from the
+ * lock on the default branch, then the board as `tick` reads it. It never
+ * throws. */
+export async function hosted(own: Deps, state: State): Promise<void> {
+  const d = await signedIn(own, state);
+  if (d === null) return;
+  const { codeHost, file } = reader(d, d.env[BOARD_TOKEN]!);
   if (!d.defaultBranch) {
     try {
-      d.defaultBranch = await codeHost.defaultBranch();
+      own.defaultBranch = d.defaultBranch = await codeHost.defaultBranch();
     } catch (error) {
       state.failuresInARow += 1;
       d.log(`default branch not read: ${String(error)}`);
@@ -634,14 +730,7 @@ export async function hosted(d: Deps, state: State): Promise<void> {
     }
   }
   const branch = d.defaultBranch;
-  if (!state.retiredChecked) {
-    state.retiredChecked = true;
-    const set = RETIRED.filter((name) => d.env[name]?.trim());
-    if (set.length)
-      d.log(
-        `${set.join(", ")} ${set.length === 1 ? "is" : "are"} no longer read: the config on ${branch} is. Take ${set.length === 1 ? "it" : "them"} out of the poller's environment.`,
-      );
-  }
+  nameRetired(d, state, branch);
   const { LOCK_FILE } = await import("./preset.mts");
   let found: { path: string; text: string } | null;
   try {
@@ -650,8 +739,7 @@ export async function hosted(d: Deps, state: State): Promise<void> {
       LOCK_FILE,
     );
   } catch (error) {
-    state.failuresInARow += 1;
-    d.log(`read failed (${state.failuresInARow} in a row): ${String(error)}`);
+    readFailed(d, state, error);
     return;
   }
   const read =
@@ -661,6 +749,7 @@ export async function hosted(d: Deps, state: State): Promise<void> {
         }
       : await hostedSettings(
           found.text,
+          d.repository,
           branch,
           d.version ?? packageVersion(),
           found.path,
@@ -669,21 +758,12 @@ export async function hosted(d: Deps, state: State): Promise<void> {
     // A pass that goes on to poll leaves the count to `tick`, which resets
     // it only once the board reads.
     state.failuresInARow = 0;
-    if (read.reason !== state.reason) {
-      d.log(`not polling: ${read.reason}`);
-      state.lastHeartbeat = d.now();
-    } else if (d.now() - state.lastHeartbeat >= HOUR) {
-      d.log(`heartbeat: not polling: ${read.reason}`);
-      state.lastHeartbeat = d.now();
-    }
-    state.reason = read.reason;
+    notPolling(d, state, read.reason);
     return;
   }
   state.reason = null;
   const s = read.settings;
-  const line = `config from ${found!.path} on ${branch}: board ${s.board}, ready column "${s.ready}", label "${s.lunamill}", ${s.maxPerHour ?? FIRE_LIMIT} builds an hour`;
-  if (line !== state.settingsLine) d.log(line);
-  state.settingsLine = line;
+  logSettings(d, state, s, `${found!.path} on ${branch}`);
   await tick(
     {
       ...d,
@@ -710,6 +790,25 @@ export async function presetSettings(
       preset: true,
     }),
   );
+}
+
+/** The repositories with a ticket in the Ready column of an organization's
+ * board, and a reader of their files. */
+async function readyOn(
+  d: Deps & { ticketSystem: NonNullable<Deps["ticketSystem"]> },
+  config: Config,
+  ready: string,
+) {
+  const { tickets, file } = await sources(d, config);
+  const board = need(tickets, "board");
+  if (!board.readyRepositories)
+    throw new Error(
+      `the ${d.ticketSystem.type} ticket system cannot list a board's repositories`,
+    );
+  return {
+    repositories: await board.readyRepositories(config.number, ready),
+    file,
+  };
 }
 
 /** One pass for an organization: the board `file`'s preset names is read
@@ -739,14 +838,7 @@ export async function onceEach(
   let repositories: string[];
   let fileOf: Awaited<ReturnType<typeof sources>>["file"];
   try {
-    const opened = await sources(all, config);
-    fileOf = opened.file;
-    const board = need(opened.tickets, "board");
-    if (!board.readyRepositories)
-      throw new Error(
-        `the ${all.ticketSystem.type} ticket system cannot list a board's repositories`,
-      );
-    repositories = await board.readyRepositories(config.number, s.ready!);
+    ({ repositories, file: fileOf } = await readyOn(all, config, s.ready!));
   } catch (error) {
     d.log(
       `read failed: ${error instanceof CredentialError ? error.message : String(error)}`,
@@ -757,7 +849,7 @@ export async function onceEach(
   for (const repository of repositories) {
     // A repository that starts its builds another way, or by hand, is not
     // started from here as well.
-    const trigger = await triggerInEffect(fileOf, repository);
+    const trigger = await triggerInEffect((path) => fileOf(repository, path));
     if (trigger !== null && trigger !== "github-action") {
       d.log(
         `${repository}: builds.trigger is ${trigger} there, so its tickets are left`,
@@ -781,6 +873,188 @@ export async function onceEach(
     );
   }
   return 0;
+}
+
+/** Why the name a poller serves can't be served, null for an
+ * organization's, or undefined when the code host did not say. */
+async function accountFault(
+  name: string,
+  d: Omit<Deps, "repository">,
+): Promise<string | null | undefined> {
+  const transport = fetchTransport({
+    token: d.env[BOARD_TOKEN]?.trim() || null,
+    fetch: d.fetch,
+    timeoutMs: FIRE_TIMEOUT_MS,
+    userAgent: "ready-poller",
+  });
+  try {
+    const kind = await githubOrganization({ transport, name }).kind();
+    if (kind === "organization") return null;
+    return kind === "person"
+      ? `${name} is a personal account. Set LUNAMILL_SERVES to one repository of it, such as ${name}/shop.`
+      : `${name} is not an account GitHub knows. Set LUNAMILL_SERVES ${TO_SERVE}`;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What the hosted poller reads from an organization's preset, or why it
+ * polls nothing. `file` names the preset, its repository, and its
+ * branch. */
+async function organizationSettings(
+  text: string,
+  file: string,
+): Promise<{ settings: OnceSettings } | { reason: string }> {
+  const { load } = await import("js-yaml");
+  const P = await import("./preset.mts");
+  let s: Settings;
+  try {
+    const raw = readYaml(text, file, load);
+    const mine = used(
+      typeof raw === "object" && raw !== null && !Array.isArray(raw)
+        ? (raw as Record<string, unknown>)
+        : {},
+    );
+    delete mine.repository;
+    // Which repositories it serves is each one's own trigger in effect.
+    delete (mine.builds as Record<string, unknown>).trigger;
+    const fault = P.presetFaults(mine)[0];
+    if (fault) return { reason: `${file}: ${fault.text}` };
+    s = parseSettings(mine, () => true, undefined, { preset: true });
+  } catch (e) {
+    if (!(e instanceof SettingsError)) throw e;
+    return { reason: e.message };
+  }
+  const settings = onceSettings(s);
+  if (settings.board === null)
+    return { reason: `tickets.board is not set in ${file}` };
+  if (settings.ready === null)
+    return {
+      reason: `${file}: tickets.columns.ready: no column shows ready, so nothing would start a build: name one, or set builds.trigger to manual`,
+    };
+  return { settings };
+}
+
+/** Why an organization's hosted poller leaves a repository's tickets, or
+ * null when it starts them. Throws when the repository can't be read. */
+async function leftBy(
+  organization: string,
+  repository: string,
+  d: Deps,
+  file: (repository: string, path: string) => Promise<string | null>,
+): Promise<string | null> {
+  if (repository.split("/")[0]!.toLowerCase() !== organization.toLowerCase())
+    return `is not one of ${organization}'s repositories, so its tickets are left`;
+  const reads = new Map<string, Promise<string | null>>();
+  const read = (path: string) => {
+    if (!reads.has(path)) reads.set(path, file(repository, path));
+    return reads.get(path)!;
+  };
+  const { load } = await import("js-yaml");
+  const P = await import("./preset.mts");
+  const lock = await readEitherAsync(read, P.LOCK_FILE);
+  let pins: Pinned[] = [];
+  if (lock)
+    try {
+      pins = P.readLock(lock.text, load).presets;
+    } catch (e) {
+      throw new Error(`${lock.path}: ${(e as Error).message.split("\n")[0]}`);
+    }
+  // A repository the token can't reach answers as one with no lock does.
+  else
+    await reader(
+      { ...d, repository },
+      d.env[BOARD_TOKEN]!,
+    ).codeHost.defaultBranch();
+  if (!P.followsOrganization(pins, repository))
+    return `follows no preset of ${organization}/${P.CONFIG}, so its tickets are left`;
+  const trigger = await triggerInEffect(read);
+  if (trigger === "own-server") return null;
+  return trigger === null
+    ? "builds.trigger can't be read there, so its tickets are left"
+    : `builds.trigger is ${trigger} there, so its tickets are left`;
+}
+
+/** One pass of the hosted poller for an organization: the settings from
+ * the preset in its lunamill-config, then the board once, then the pass
+ * `tick` makes for each repository it serves. It never throws. */
+export async function hostedEach(own: Deps, state: State): Promise<void> {
+  const organization = own.organization!;
+  if (!state.account) {
+    const reason = await accountFault(organization, own);
+    if (reason !== undefined) state.account = { reason };
+  }
+  if (state.account?.reason) {
+    notPolling(own, state, state.account.reason);
+    return;
+  }
+  const d = await signedIn(own, state);
+  if (d === null) return;
+  const { PRESET_FILE } = await import("./preset.mts");
+  const { codeHost, file } = reader(d, d.env[BOARD_TOKEN]!);
+  const where = () => `${d.repository} on ${d.defaultBranch}`;
+  let text: string | null;
+  try {
+    own.defaultBranch = d.defaultBranch ??= await codeHost.defaultBranch();
+    nameRetired(d, state, d.defaultBranch);
+    text = await file(d.repository, PRESET_FILE);
+  } catch (error) {
+    readFailed(d, state, error);
+    return;
+  }
+  const read =
+    text === null
+      ? {
+          reason: `no ${PRESET_FILE} in ${where()} yet. An owner of ${organization} runs lunamill init --org`,
+        }
+      : await organizationSettings(text, `${PRESET_FILE} in ${where()}`);
+  if ("reason" in read) {
+    state.failuresInARow = 0;
+    notPolling(d, state, read.reason);
+    return;
+  }
+  state.reason = null;
+  const s = read.settings;
+  logSettings(
+    d,
+    state,
+    s,
+    `${PRESET_FILE} in ${where()}`,
+    " in each repository",
+  );
+  const env = envOf(s, d);
+  const all = { ...d, env, ticketSystem: s.ticketSystem ?? HOSTED };
+  let ready: Awaited<ReturnType<typeof readyOn>>;
+  try {
+    ready = await readyOn(all, readConfig(env) as Config, s.ready!);
+  } catch (error) {
+    readFailed(d, state, error);
+    return;
+  }
+  state.failuresInARow = 0;
+  if (d.now() - state.lastHeartbeat >= HOUR) {
+    const count = ready.repositories.length;
+    d.log(
+      `heartbeat: ${count} ${count === 1 ? "repository" : "repositories"} with a ticket in Ready`,
+    );
+    state.lastHeartbeat = d.now();
+  }
+  const lines = (state.lines ??= new Map());
+  for (const repository of ready.repositories) {
+    const log = (line: string) => {
+      lines.set(repository, line);
+      d.log(`${repository}: ${line}`);
+    };
+    const mine: State = { failuresInARow: 0, lastHeartbeat: d.now() };
+    const each = { ...all, repository, defaultBranch: undefined, log };
+    try {
+      const left = await leftBy(organization, repository, d, ready.file);
+      if (left === null) await tick(each, mine);
+      else if (lines.get(repository) !== left) log(left);
+    } catch (error) {
+      readFailed(each, mine, error);
+    }
+  }
 }
 
 /** `lunamill poller --once --preset FILE`: one pass for the organization
@@ -837,18 +1111,21 @@ function liveDeps(): Omit<Deps, "repository"> {
   };
 }
 
-/** The hosted poller: it names its repository, then makes a pass, waits,
+/** The hosted poller: it names what it serves, then makes a pass, waits,
  * and makes another, `passes` times, which is forever but in a test. */
 export async function serve(
   d: Deps,
   wait: (ms: number) => Promise<unknown> = sleep,
   passes = Infinity,
 ): Promise<void> {
-  const state: State = { failuresInARow: 0, lastHeartbeat: 0 };
-  d.log(`ready-poller started for ${d.repository}`);
+  const state: State = {
+    failuresInARow: 0,
+    lastHeartbeat: d.organization ? d.now() : 0,
+  };
+  d.log(`ready-poller started for ${d.organization ?? d.repository}`);
   for (let pass = 0; pass < passes; pass++) {
     try {
-      await hosted(d, state);
+      await (d.organization ? hostedEach : hosted)(d, state);
     } catch (error) {
       d.log(`tick failed: ${String(error)}`);
     }
@@ -856,15 +1133,38 @@ export async function serve(
   }
 }
 
+const TO_SERVE =
+  "to an organization, such as acme, or to one repository, such as acme/billing.";
+
+/** What the hosted poller serves, from LUNAMILL_SERVES, or why it can't
+ * start. */
+export async function served(
+  d: Omit<Deps, "repository">,
+): Promise<{ repository: string; organization?: string } | { fault: string }> {
+  const name = d.env.LUNAMILL_SERVES?.trim();
+  if (!name) {
+    const old = d.env.LUNAMILL_REPOSITORY?.trim();
+    return {
+      fault: old
+        ? `LUNAMILL_REPOSITORY is now LUNAMILL_SERVES. Set LUNAMILL_SERVES=${old} in its place.`
+        : `LUNAMILL_SERVES is not set. Set it ${TO_SERVE}`,
+    };
+  }
+  if (name.includes("/")) return { repository: name };
+  const fault = await accountFault(name, d);
+  if (fault) return { fault };
+  const { CONFIG } = await import("./preset.mts");
+  return { repository: `${name}/${CONFIG}`, organization: name };
+}
+
 async function main(): Promise<number> {
-  const repository = process.env.LUNAMILL_REPOSITORY;
-  if (!repository) {
-    say.plainError(
-      "ready-poller not started: LUNAMILL_REPOSITORY is not set. Set it to the repository, as owner/name.",
-    );
+  const live = liveDeps();
+  const serves = await served(live);
+  if ("fault" in serves) {
+    say.plainError(`ready-poller not started: ${serves.fault}`);
     return 1;
   }
-  const d = { ...liveDeps(), repository };
+  const d = { ...live, ...serves };
   process.on("unhandledRejection", (error) =>
     d.log(`unhandled: ${String(error)}`),
   );

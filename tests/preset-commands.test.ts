@@ -1302,6 +1302,15 @@ describe("lunamill preset check", () => {
       expect(r.code).toBe(1);
     });
 
+    it.each(["own-server", "manual"])(
+      "says nothing of the schedule when the preset's trigger is %s",
+      async (trigger) => {
+        const r = await withPoller(["builds:", `  trigger: ${trigger}`], 30);
+        expect(r.out).toEqual(["lunamill-preset.yaml   no agents or skills"]);
+        expect(r.code).toBe(0);
+      },
+    );
+
     it("fails for a file with no cron line", async () => {
       const r = await checkIn({
         "": {

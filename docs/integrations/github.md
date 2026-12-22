@@ -259,7 +259,7 @@ updates:
 ### Dependabot and the poller's image
 
 Where you build the poller from `poller/Dockerfile`
-([Hosting the poller](../cloud/hosting-the-poller.md#hosting-the-poller-own-server)),
+([Hosting the poller](../cloud/hosting-the-poller.md#on-a-host-that-builds-its-own-image)),
 this entry opens a pull request for each new image:
 
 ```yaml

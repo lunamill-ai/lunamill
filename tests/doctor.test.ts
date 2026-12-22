@@ -1614,10 +1614,11 @@ describe("lunamill doctor, where the organization's poller starts the builds", (
   const run = async (
     there: Record<string, "active" | "disabled"> | Error,
     pollerIn: string | undefined = ORG,
+    trigger = "github-action",
   ) => {
     const opened: string[] = [];
     const { run, printed } = doctor({
-      raw: { builds: { trigger: "github-action" } },
+      raw: { builds: { trigger } },
       pollerIn,
       tools: (base) => ({
         ...base,
@@ -1651,6 +1652,12 @@ describe("lunamill doctor, where the organization's poller starts the builds", (
       opened,
     };
   };
+
+  it("says nothing of that workflow where the organization hosts its poller", async () => {
+    const r = await run({}, ORG, "own-server");
+    expect(r.lines).toEqual(["✓ lunamill.yml is enabled"]);
+    expect(r.opened).not.toContain(ORG);
+  });
 
   it("says its workflow is enabled there, after this repository's own workflow", async () => {
     const r = await run({ "lunamill-poller.yml": "active" });

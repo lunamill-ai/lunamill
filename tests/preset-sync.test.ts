@@ -738,17 +738,27 @@ describe("a repository whose preset's repository runs the organization's poller"
     ).toBe(REPO);
   });
 
-  it("names no such repository once the settings here start builds another way", async () => {
+  it("names no such repository once the settings here start builds by hand", async () => {
     const { crons, settings } = await following(
       true,
-      ["builds:", "  trigger: own-server"],
+      ["builds:", "  trigger: manual"],
       "version: 1\nbuilds:\n  trigger: github-action\n",
     );
     expect(crons).toHaveLength(3);
     expect(settings.builds.pollerIn).toBeUndefined();
-    expect(targetOf(settings, {}).watch?.flag).toBe(
-      "not started, is the poller running?",
+  });
+
+  it("asks after the poller the organization hosts, with no schedule here, under own-server", async () => {
+    const { crons, settings } = await following(
+      true,
+      [],
+      "version: 1\nbuilds:\n  trigger: own-server\n",
     );
+    expect(crons).toHaveLength(3);
+    expect(targetOf(settings, {}).watch).toEqual({
+      minutes: 5,
+      flag: "not started, is the poller acme hosts running?",
+    });
   });
 });
 
@@ -792,7 +802,7 @@ describe("a line the organization's poller never reads", () => {
     });
     if (later) install(root, LATER, { "": { settings: later } });
   };
-  const ANOTHER = "set builds.trigger to own-server or manual";
+  const ANOTHER = "set builds.trigger to manual";
   const line = (text: string) =>
     `.lunamill/config.yaml: ${text}. Take the line out, or ${ANOTHER}`;
 
@@ -874,19 +884,63 @@ describe("a line the organization's poller never reads", () => {
     expect((await sync()).code).toBe(0);
   });
 
-  it.each(["own-server", "manual"])(
-    "says nothing when builds.trigger is %s",
-    async (trigger) => {
-      following([
-        "tickets:",
-        "  board: 9",
-        "builds:",
-        `  trigger: ${trigger}`,
-        "  max-per-hour: 5",
-      ]);
+  it("says nothing when builds.trigger is manual", async () => {
+    following([
+      "tickets:",
+      "  board: 9",
+      "builds:",
+      "  trigger: manual",
+      "  max-per-hour: 5",
+    ]);
+    expect((await sync()).code).toBe(0);
+  });
+
+  describe("where the organization hosts the poller", () => {
+    const OWN_SERVER = ["builds:", "  trigger: own-server"];
+
+    it.each<[string, string[], string]>([
+      [
+        "tickets.board",
+        ["tickets:", "  board: 9", ...OWN_SERVER],
+        "tickets.board: is 9, but the poller acme hosts reads board 7, so a ticket on yours never starts a build",
+      ],
+      [
+        "tickets.columns.ready",
+        ["tickets:", "  columns:", "    ready: Go", ...OWN_SERVER],
+        "tickets.columns.ready: is Go, but the poller acme hosts reads the column Ready, so a ticket in yours never starts a build",
+      ],
+      [
+        "tickets.labels.lunamill",
+        ["tickets:", "  labels:", "    lunamill: robots", ...OWN_SERVER],
+        "tickets.labels.lunamill: is robots, but the poller acme hosts looks for the label lunamill, so a ticket with yours never starts a build",
+      ],
+      [
+        "builds.max-per-hour",
+        [...OWN_SERVER, "  max-per-hour: 5"],
+        "builds.max-per-hour: is 5, but the poller acme hosts uses 20",
+      ],
+    ])("stops sync on %s", async (_, body, said) => {
+      following(body);
+      expect((await sync()).err).toEqual([line(said)]);
+    });
+
+    it("says nothing of the preset's interval, which own-server drops", async () => {
+      following(OWN_SERVER);
       expect((await sync()).code).toBe(0);
-    },
-  );
+    });
+
+    it("says nothing under another owner's preset, whose poller does not serve the repository", async () => {
+      following(["tickets:", "  board: 9", ...OWN_SERVER, "  max-per-hour: 5"]);
+      const settings = read(root, ".lunamill/config.yaml")!;
+      put(
+        root,
+        ".lunamill/config.yaml",
+        settings.replace(/^repository: .*$/m, "repository: sam/shop"),
+      );
+      expect(read(root, ".lunamill/config.yaml")).toContain("sam/shop");
+      expect((await sync()).err).toEqual([]);
+    });
+  });
 
   it("says nothing of the board and its column when the preset the poller reads has none", async () => {
     following(
@@ -959,15 +1013,11 @@ describe("a line the organization's poller never reads", () => {
   });
 
   it("goes on reading a lock synced before the line was refused", async () => {
-    following(["builds:", "  trigger: own-server", "  max-per-hour: 5"]);
+    following(["builds:", "  trigger: manual", "  max-per-hour: 5"]);
     expect((await sync()).code).toBe(0);
     const lock = read(root, LOCK)!;
-    expect(lock).toContain("trigger: own-server");
-    put(
-      root,
-      LOCK,
-      lock.replace("trigger: own-server", "trigger: github-action"),
-    );
+    expect(lock).toContain("trigger: manual");
+    put(root, LOCK, lock.replace("trigger: manual", "trigger: github-action"));
     const s = await loadSettings(defaultDeps(root, {}));
     expect([s.builds.pollerIn, s.builds.maxPerHour]).toEqual([REPO, 5]);
   });

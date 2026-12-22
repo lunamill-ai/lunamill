@@ -9,7 +9,7 @@ afterward.
 Your repository names one exact version of Lunamill, in its
 [lock](../reference/glossary.md#lock), `.lunamill/config.lock`, and the two
 workflow files. Every `lunamill`
-command run there runs that version.
+command run there, on any machine and in the cloud, runs that version.
 
 1. Lunamill's update job runs at 01:00, 13:00, and 19:00 UTC. When a newer
    release is out, it opens one pull request.
@@ -43,8 +43,9 @@ acme/lunamill-config 3f2a91c → 8d04e7b
 ✓ Wrote 9 files. Commit them on a branch and open a pull request.
 ```
 
-It raises Lunamill and each preset to its newest. To see whether you are
-behind without changing anything, run `lunamill doctor`:
+It raises Lunamill to its newest release and each preset to its newest
+commit. To see whether you are behind without changing anything, run
+`lunamill doctor`:
 
 ```text
 ? Lunamill 0.2.0. 0.3.0 is released: merge its pull request, or run lunamill update
@@ -54,78 +55,33 @@ behind without changing anything, run `lunamill doctor`:
 
 - **To stay where you are,** close the update's pull request. The job opens
   a new one only for the next release.
-- **To go back,** revert the update's pull request.
+- **To go back,** revert the update's pull request. The version and the
+  files go back together.
 
 ## Lunamill's files moved in 0.2.0
 
-Lunamill 0.2.0 keeps its own files in `.lunamill/`, not `.claude/`
-([Where Lunamill's files are](../concepts/README.md#where-lunamills-files-are)):
+Updating from a version before 0.2.0 moves Lunamill's own files from
+`.claude/` to `.lunamill/`
+([Where Lunamill's files are](../concepts/README.md#where-lunamills-files-are)),
+and the pull request lists each one. Around that one update, do three
+things by hand:
 
-| Before 0.2.0                    | From 0.2.0                     |
-| ------------------------------- | ------------------------------ |
-| `.claude/lunamill.yaml`         | `.lunamill/config.yaml`        |
-| `.claude/lunamill.lock`         | `.lunamill/config.lock`        |
-| `.claude/lunamill.choices.yaml` | `.lunamill/choices.yaml`       |
-| `.claude/lunamill/rules.md`     | `.lunamill/rules.md`           |
-| `.claude/change-types.md`       | `.lunamill/change-types.md`    |
-| `.claude/approval-policies/`    | `.lunamill/approval-policies/` |
+1. **Before you merge it, raise the poller to 0.2.0 or later,** if you have
+   one: merge the pull request that raises `lunamill-poller.yml` in your
+   organization's `lunamill-config`, or run the newer image of
+   [a poller you host](../cloud/hosting-the-poller.md). A schedule in the
+   repository's own `lunamill.yml` moves with the update.
+2. **In the update's pull request, fix any check, yours or a preset's,
+   that names its own folder,** such as
+   `.claude/approval-policies/licenses/allowed.json`.
+   Read the file beside the check, which works in both layouts:
 
-The update's pull request moves them. It also changes the line in your
-`CLAUDE.md` that imports the rules, and any path in your config that names
-an approval policy. A preset's `run:` line that names
-`.claude/approval-policies/` still works.
+   ```ts
+   readFileSync(new URL("allowed.json", import.meta.url), "utf8");
+   ```
 
-**A check that names its own folder isn't changed.** If a check of yours,
-or a preset's, reads a file by a path such as
-`.claude/approval-policies/licenses/allowed.json`, change it to read
-the file beside the check before you merge the update:
-
-```ts
-readFileSync(new URL("allowed.json", import.meta.url), "utf8");
-```
-
-The update doesn't reach the [poller](../reference/glossary.md#poller) or
-the `lunamill` command on each machine, so you update both by hand:
-
-```mermaid
-flowchart TD
-  release["Lunamill 0.2.0 is released"] --> poller(["You check for a poller"])
-  poller -- "There is one" --> raise(["You raise the poller to 0.2.0"])
-  poller -- "There is none" --> merge(["You merge the update's pull request"])
-  raise --> merge
-  merge --> install(["You install Lunamill again on each machine"])
-  class poller,raise,merge,install yours
-  classDef yours fill:#1d4ed8,color:#fff,stroke:#1d4ed8
-```
-
-| Step                   | What it gives you                                   | Where                                                           |
-| ---------------------- | --------------------------------------------------- | --------------------------------------------------------------- |
-| Raise the poller       | Builds keep starting from the board after the merge | Below, and [Hosting the poller](../cloud/hosting-the-poller.md) |
-| Merge the update       | The files in `.lunamill/`                           | [What happens](#what-happens)                                   |
-| Install Lunamill again | A `lunamill` command that finds the files           | Below                                                           |
-
-**Raise the poller first.** A 0.2.0 poller reads a repository before
-and after the move. An older one looks only in `.claude/`, and what it does
-after the move depends on which poller it is:
-
-- **Your organization's poller** runs when your organization's
-  `lunamill-config` repository has `.github/workflows/lunamill-poller.yml`.
-  The `poller.yml@v` line in that file names its version. An older one
-  keeps starting builds from the board, even where your repository sets
-  [`builds.trigger`](../reference/config/builds.md#builds) to `manual`. Merge the pull request
-  that raises `lunamill-poller.yml` to 0.2.0, which the poller's own
-  update job opens.
-- **A poller you host,** where `builds.trigger` is `own-server`, runs the
-  image its tag names. An older one stops starting builds for the
-  repository, and its log says
-  `not polling: no .claude/lunamill.lock on main yet`. Run the 0.2.0
-  image ([Hosting the poller](../cloud/hosting-the-poller.md)).
-
-With no `lunamill-poller.yml` in your organization, and `builds.trigger`
-`manual` or `github-action`, there is no poller to raise.
-
-**Then install Lunamill again on each machine** that works in the
-repository ([Update it](../get-started/install.md#update-it)).
+3. **After you merge it, [install Lunamill again](../get-started/install.md#update-it)**
+   on each machine. An older `lunamill` can't find the lock.
 
 ## When something goes wrong
 

@@ -259,17 +259,27 @@ export function pollerWorkflow(o: {
   /** The organization whose board it reads. */
   owner: string;
   version: string;
-  pollMinutes: number;
+  /** The poller's interval, or null when the organization hosts it. */
+  pollMinutes: number | null;
 }): string {
   return `${[
     `# ${POLLER_FILE}, written by lunamill init --org.`,
-    `# The one poller for ${o.owner}'s board. The cron line is yours to change, with`,
-    "# builds.poll-minutes in lunamill-preset.yaml: lunamill preset check fails",
-    "# when the two differ.",
+    ...(o.pollMinutes === null
+      ? [
+          `# It opens the pull request that updates Lunamill here. ${o.owner} hosts the`,
+          "# poller for its board on a server of its own.",
+        ]
+      : [
+          `# The one poller for ${o.owner}'s board. The cron line is yours to change, with`,
+          "# builds.poll-minutes in lunamill-preset.yaml: lunamill preset check fails",
+          "# when the two differ.",
+        ]),
     "name: Lunamill poller",
     "on:",
     "  schedule:",
-    `    - cron: "${pollerCron(o.pollMinutes)}" # the poller`,
+    ...(o.pollMinutes === null
+      ? []
+      : [`    - cron: "${pollerCron(o.pollMinutes)}" # the poller`]),
     `    - cron: "${POLLER_UPDATES}" # updates`,
     "  workflow_dispatch:",
     "permissions:",

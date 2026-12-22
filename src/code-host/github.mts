@@ -1588,6 +1588,7 @@ export function githubOrganization(o: {
     return {
       id: found.id,
       app: app?.name ?? found.app_slug,
+      slug: found.app_slug,
       all: found.repository_selection === "all",
       page: found.html_url,
     };
@@ -1801,6 +1802,7 @@ export function githubOrganization(o: {
         repository,
       }),
     appsPage: () => `${SITE}/organizations/${o.name}/settings/apps`,
+    appPage: (slug) => `${SITE}/organizations/${o.name}/settings/apps/${slug}`,
     secretsPage: () =>
       `${SITE}/organizations/${o.name}/settings/secrets/actions`,
     variablesPage: () =>

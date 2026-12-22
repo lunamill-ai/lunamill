@@ -170,9 +170,11 @@ export function memoryRunner(options: MemoryRunnerOptions = {}) {
       if (fail.organizationSecretNames) throw fail.organizationSecretNames;
       return (options.organizationSecrets ?? []).map(storedOf);
     },
-    async organizationVariableNames() {
-      called("organizationVariableNames");
-      return [...(options.organizationVariables ?? [])];
+    async organizationVariables() {
+      called("organizationVariables");
+      return Object.fromEntries(
+        (options.organizationVariables ?? []).map((n) => [n, `the ${n}`]),
+      );
     },
     async organizationDependabotSecretNames(isPrivate) {
       called("organizationDependabotSecretNames", isPrivate);

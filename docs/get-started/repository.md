@@ -145,7 +145,7 @@ Merge it to finish. Left to do:
 Do each step. Where one needs more:
 
 - **Running the poller on your own server:**
-  [Hosting the poller](../cloud/hosting-the-poller.md#hosting-the-poller-own-server).
+  [Hosting the poller](../cloud/hosting-the-poller.md#for-one-repository).
 - **Letting the workflow run in a public repository:**
   [A public repository](../integrations/github.md#a-public-repository-1).
 - **When the code host refused the push,** push the branch
