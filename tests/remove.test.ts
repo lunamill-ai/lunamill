@@ -82,6 +82,8 @@ afterEach(() => {
 function remove(o: {
   files?: Record<string, string>;
   secrets?: Record<string, string>;
+  /** Whether the secrets cannot be listed. */
+  secretsUnlisted?: boolean;
   go?: boolean;
   tools?: (base: Registry, tickets: Tickets) => Registry;
   env?: Record<string, string>;
@@ -112,7 +114,10 @@ function remove(o: {
             owner: "dave",
             properties: o.properties,
           }).codeHost,
-          runner: memoryRunner({ secrets: o.secrets ?? {} }).runner,
+          runner: memoryRunner({
+            secrets: o.secrets ?? {},
+            fail: o.secretsUnlisted ? { secretNames: new Error("403") } : {},
+          }).runner,
           tickets,
         }),
         tickets,
@@ -635,6 +640,7 @@ describe("lunamill remove, usage reporting", () => {
   const run = async (o: {
     secrets?: Record<string, string>;
     signedIn?: boolean;
+    secretsUnlisted?: boolean;
     spoil?: boolean;
     settings?: string;
     url?: string;
@@ -655,6 +661,7 @@ describe("lunamill remove, usage reporting", () => {
     const r = remove({
       files: { ...SYNCED, ".lunamill/config.yaml": o.settings ?? SETTINGS },
       secrets: o.secrets,
+      secretsUnlisted: o.secretsUnlisted,
       env,
     });
     expect(await r.run()).toBe(0);
@@ -663,7 +670,7 @@ describe("lunamill remove, usage reporting", () => {
   const LOGOUT =
     "Run lunamill logout, once no repository on this machine uses Lunamill";
 
-  it("names the secret builds in the cloud send with, and the command that signs this machine out, last before Then", async () => {
+  it("names the secret builds in the cloud send with, and the command that signs this machine out, last before Then, and prints no key", async () => {
     const out = await run({
       secrets: { LUNAMILL_TELEMETRY_TOKEN: "x" },
       signedIn: true,
@@ -683,8 +690,11 @@ describe("lunamill remove, usage reporting", () => {
     expect(group(await run({}))).toBeNull();
   });
 
-  it("names the secret if set when the settings cannot be read", async () => {
-    expect(group(await run({ settings: "version: 3\n" }))).toEqual([
+  it.each([
+    ["the settings cannot be read", { settings: "version: 3\n" }],
+    ["the secrets cannot be listed", { secretsUnlisted: true }],
+  ])("names the secret if set when %s", async (_, o) => {
+    expect(group(await run(o))).toEqual([
       "Delete the secret LUNAMILL_TELEMETRY_TOKEN if set, and revoke its key at https://app.lunamill.ai/machines.",
     ]);
   });
