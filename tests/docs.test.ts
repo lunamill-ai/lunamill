@@ -1784,24 +1784,20 @@ describe("the docs on installing Lunamill", () => {
     ).toEqual([]);
   });
 
-  it("say where Lunamill runs, with a file for Windows itself marked planned and the single file working", () => {
+  it("say where Lunamill runs, with the single file working and no file for Windows itself promised", () => {
     const everywhere = flat(
       sectionOf(read("docs/about/limitations.md"), "## Everywhere"),
     );
     expect(everywhere).toContain(
       "**It runs on macOS and Linux,** and on Windows only through WSL.",
     );
-    expect(everywhere).toContain(
-      "Windows itself is [_Planned_](../developing.md#what-is-built).",
-    );
+    expect(everywhere).not.toContain("Windows itself");
     const built = rows(
       sectionOf(read("docs/developing.md"), "## What is built"),
     );
     const stateOf = (part: RegExp) =>
       built.filter(([name]) => part.test(name!)).map(([, state]) => state);
     expect(stateOf(/^A single file for macOS and Linux/)).toEqual(["Working"]);
-    expect(stateOf(/Windows itself/)).toEqual([
-      expect.stringMatching(/^Planned: #\d+$/),
-    ]);
+    expect(stateOf(/Windows itself/)).toEqual([]);
   });
 });
