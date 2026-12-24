@@ -20,6 +20,7 @@ import {
 import {
   acrossGitEnv,
   acrossTransport,
+  presetToken,
   reachesOthers,
 } from "../src/code-host/across.mts";
 import type { NewApp } from "../src/code-host/types.mts";
@@ -825,6 +826,67 @@ describe("a token for another of a ticket's repositories", () => {
     expect(reachesOthers(env)).toBe(true);
     expect(reachesOthers(APP)).toBe(true);
     expect(reachesOthers({ LUNAMILL_APP_CLIENT_ID: "x" })).toBe(false);
+  });
+});
+
+describe("a token that reads a preset's repository", () => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const pem = privateKey.export({ type: "pkcs1", format: "pem" }) as string;
+  const APP = {
+    LUNAMILL_APP_CLIENT_ID: "Iv23p",
+    LUNAMILL_APP_PRIVATE_KEY: pem,
+  };
+  const routes: Parameters<typeof github>[0] = [
+    [/GET .*\/repos\/acme\/[\w-]+\/installation$/, { id: 7 }],
+    [/POST .*\/access_tokens$/, { token: "ghs_preset" }],
+  ];
+  const now = () => Date.parse("2026-12-24T12:00:00Z");
+  const asked = (calls: Call[]) =>
+    calls
+      .filter((c) => c.url.endsWith("/access_tokens"))
+      .map((c) => JSON.parse(c.body!));
+
+  it.each([{}, { LUNAMILL_ACROSS: "read" }])(
+    "is for that repository alone, and may only read its contents (%o)",
+    async (extra) => {
+      // A name of each row's own, since a token made is kept for the process.
+      const g = github(routes);
+      const token = await presetToken(
+        `acme/config-${Object.keys(extra).length}`,
+        { ...APP, ...extra },
+        { fetch: g.fetch, now },
+      );
+      expect(token).toBe("ghs_preset");
+      expect(asked(g.calls)).toEqual([
+        {
+          repositories: [`config-${Object.keys(extra).length}`],
+          permissions: { contents: "read" },
+        },
+      ]);
+    },
+  );
+
+  it("is none where no app's key reaches the step, though a build token does", async () => {
+    const g = github(routes);
+    expect(
+      await presetToken(
+        "acme/config-none",
+        { LUNAMILL_BUILD_TOKEN: "ghp_b" },
+        { fetch: g.fetch, now },
+      ),
+    ).toBeNull();
+    expect(g.calls).toEqual([]);
+  });
+
+  it("says where the app is not installed", async () => {
+    const g = github([[/installation$/, {}, 404]]);
+    await expect(
+      presetToken("acme/config-gone", APP, { fetch: g.fetch, now }),
+    ).rejects.toThrow(
+      new Error(
+        "Lunamill's app for acme is not installed on acme/config-gone. An owner of acme adds it: https://github.com/organizations/acme/settings/installations",
+      ),
+    );
   });
 });
 

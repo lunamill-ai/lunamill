@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { devNull, homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { presetToken } from "./code-host/across.mts";
 import { DEFAULT_CODE_HOST, openCodeHost } from "./code-host/index.mts";
 import { cacheRoot, presetCommitDir } from "./lib/cache.mts";
 import {
@@ -76,6 +77,9 @@ export type FetchDeps = {
   /** The token the code host's own command-line tool is signed in with, or
    * null when it is signed in as nobody. */
   signIn?: () => string | null;
+  /** A token made for one preset's repository alone, by its name, which
+   * git reads that repository with before any other sign-in. */
+  tokens?: ReadonlyMap<string, string>;
 };
 
 /** What reads the presets of `repository` on this machine. */
@@ -122,7 +126,7 @@ const TOKEN = "LUNAMILL_PRESET_TOKEN";
  * terminal or through a program, and Git Credential Manager, which opens
  * a window of its own, is told to fail instead. */
 export function gitEnv(
-  d: Pick<FetchDeps, "env" | "repository" | "cache" | "signIn">,
+  d: Pick<FetchDeps, "env" | "repository" | "cache" | "signIn" | "tokens">,
   repo: string,
 ): Record<string, string | undefined> {
   const base = {
@@ -148,7 +152,8 @@ export function gitEnv(
       GIT_CONFIG_GLOBAL: devNull,
       ...config(0, [["credential.helper", ""]]),
     };
-  const token = d.env.GH_TOKEN || d.env.GITHUB_TOKEN || d.signIn?.();
+  const token =
+    d.tokens?.get(repo) || d.env.GH_TOKEN || d.env.GITHUB_TOKEN || d.signIn?.();
   if (!token) return base;
   // An empty helper clears the machine's own, and the token stays out of
   // git's arguments, which other processes can read.
@@ -381,6 +386,50 @@ export function pinFaults(
         ];
       throw e;
     }
+  });
+}
+
+/** Whether a pin's commit is not the one the base lock has for it, so
+ * the check reads its repository. */
+const readFor = (pin: Pinned, base: Pinned[]) =>
+  base.find((b) => b.name === pin.name)?.commit !== pin.commit;
+
+/** `pinFaults`, with each preset's repository of the same owner that it
+ * reads read with a token `tokenOf` makes for that repository alone, once
+ * for all its presets. A repository whose token cannot be made is read not
+ * at all: each of its pins is named with the reason, and the others are
+ * still checked. `tokenOf` is the organization's App's, by default,
+ * which makes none where no app's key reaches the step: then the run's
+ * own sign-in reads it, as `gitEnv` says. */
+export async function pinFaultsSignedIn(
+  d: FetchDeps,
+  pins: Pinned[],
+  base: Pinned[],
+  load: (text: string) => unknown,
+  tokenOf: (repo: string) => Promise<string | null> = (repo) =>
+    presetToken(repo, d.env),
+): Promise<string[]> {
+  const tokens = new Map<string, string>();
+  const unmade = new Map<string, string>();
+  for (const pin of pins) {
+    const { repo } = parseName(pin.name);
+    if (!readFor(pin, base) || !sameOwner(repo, d.repository)) continue;
+    if (tokens.has(repo) || unmade.has(repo)) continue;
+    try {
+      const token = await tokenOf(repo);
+      if (token) tokens.set(repo, token);
+    } catch (e) {
+      unmade.set(repo, whyUnread(e, repo, d.repository));
+    }
+  }
+  const signedIn = { ...d, tokens };
+  return pins.flatMap((pin) => {
+    const why = unmade.get(parseName(pin.name).repo);
+    return why === undefined
+      ? pinFaults(signedIn, [pin], base, load)
+      : [
+          `${LOCK_FILE}: ${pin.name} at ${short(pin.commit)} could not be read to check it: ${why}`,
+        ];
   });
 }
 

@@ -88,7 +88,11 @@ default branch's dependencies.
 The jobs that make a token from the app's key make one that lasts an
 hour, for the run's repository and the preset repositories it follows.
 For a ticket's [other repositories](../workflow/across-repositories.md),
-each gets one that can't push to it. The organization's poller, on a schedule or a
+each gets one that can't push to it. A preset a pull request adds or
+moves is read, to check its pin, with a token that can only read that
+preset's repository.
+
+The organization's poller, on a schedule or a
 server, is the one whose token reaches every repository the app is
 installed on, since it starts builds in each.
 `lunamill-review.yml`, the one workflow the cloud runner runs from a pull

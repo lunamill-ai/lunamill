@@ -221,15 +221,18 @@ alone, and you can set them all.
 ## Who can read a preset
 
 A preset's repository is read only when you add it, when an update looks
-for a newer commit, and when a pull request moves its pin. Everything else
-reads the lock and the copies in your repository, so a preset's
-repository that is deleted or made private stops only its updates.
+for a newer commit, and when a pull request adds it or moves its pin.
+Everything else reads the lock and the copies in your repository, so a
+preset's repository that is deleted or made private stops only its updates.
 
-| Whose preset it is                           | How your machine reads it | How a run in the cloud reads it                                                                                                               |
-| -------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Your repository's owner's, public or private | With your sign-in         | With the [build token](../security/credentials.md), or the [organization's App](../integrations/github-organizations.md) where it can read it |
-| Another owner's, and public                  | With no sign-in           | With no sign-in                                                                                                                               |
-| Another owner's, and private                 | It is refused             | It is refused                                                                                                                                 |
+| Whose preset it is                           | How your machine reads it | How a run in the cloud reads it                                                                                                                                           |
+| -------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Your repository's owner's, public or private | With your sign-in         | With the [build token](../security/credentials.md), or the [organization's App](../integrations/github-organizations.md) where it is installed on the preset's repository |
+| Another owner's, and public                  | With no sign-in           | With no sign-in                                                                                                                                                           |
+| Another owner's, and private                 | It is refused             | It is refused                                                                                                                                                             |
+
+Under the organization's App, a pull request's check reads a preset with a
+token that can only read that preset's repository.
 
 ## A preset from someone else
 

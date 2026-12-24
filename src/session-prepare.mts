@@ -66,7 +66,7 @@ export type PrepareDeps = Adapters & {
   deps(on: Adapters): Promise<unknown>;
   /** What is wrong with the presets a commit's lock names, beside the
    * default branch's: a lock that was written by hand, or by a session. */
-  pinFaults(commit: string): string[];
+  pinFaults(commit: string): Promise<string[]>;
   git(args: string[]): string;
   /** Starts a build of the ticket in another of its repositories, where it
    * is typed as `key`. */
@@ -441,7 +441,7 @@ async function handOver(
     bundles(run, dir, d.git);
     await copies(run, dir, d);
     if (kind === "review") {
-      const faults = d.pinFaults(run.base);
+      const faults = await d.pinFaults(run.base);
       if (faults.length > 0)
         throw new Error(
           `#${run.pull} is not reviewed until this is fixed: ${faults.join("; ")}`,

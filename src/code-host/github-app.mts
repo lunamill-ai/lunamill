@@ -401,8 +401,11 @@ export async function pollerToken(o: {
   return { token: made.token, endsAt: Date.parse(made.expires_at) };
 }
 
-/** What a token may do in a repository that is not the run's own. */
+/** What a token may do in a repository that is not the run's own. A
+ * preset's repository a pull request's check reads takes `contents`: its
+ * files, and nothing else. */
 export const ACROSS_PERMISSIONS = {
+  contents: { contents: "read" },
   read: { contents: "read", pull_requests: "read", issues: "read" },
   write: {
     contents: "read",
