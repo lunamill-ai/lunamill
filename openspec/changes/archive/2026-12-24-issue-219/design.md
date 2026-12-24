@@ -59,6 +59,7 @@ automated review.
   ```
 
   A key of `counts` is the ID of the ticket's record entry or of the pull request's comment, then the first note of the problem. For notes the session keeps, ENTRY is `kept`. A move rewrites the keys, a dropped note's to the one it matches, adding their counts. A new comment has a new ID, which is how line 15's counts start again. A first note counts 1, so the note that repeats it is the second. A note that repeats one another session wrote is the first in this session.
+
 - No telemetry event, and no board sync.
 
 ## States

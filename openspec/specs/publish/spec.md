@@ -203,3 +203,12 @@ Lunamill SHALL behave as this line says: When Publish's send fails, it prints `U
 
 - **WHEN** Publish's send fails
 - **THEN** It prints `Usage not sent: REASON.` as today, and the run keeps the events, exactly as Publish made them, as a file on the run for 14 days.
+
+### Requirement: Publish adds corrections
+
+Lunamill SHALL behave as the scenario below says, in the Spec line's own words.
+
+#### Scenario: Publish adds corrections
+
+- **WHEN** Publish carries out what a session asked for
+- **THEN** it also adds corrections, from a build or an answer, to this run's ticket or pull request alone. It adds them also when it refuses the run's commits.
