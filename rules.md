@@ -345,6 +345,33 @@ real one. `lunamill ticket edit`, `comment`, and `open`,
 bare, and name it. A hook refuses the same in text sent to GitHub directly,
 as the `lunamill guard ticket-text` command describes.
 
+## Corrections
+
+When a person corrects a session, the session notes it, in the same turn
+and before it goes on:
+
+```bash
+lunamill corrections add N "WHAT I GOT WRONG"
+```
+
+It is a correction when the person says something it did, wrote, or
+proposed is wrong or more than they wanted, says they can't follow it,
+turns down everything it offered, or has to ask for something its last
+message should have said. Answering its question, asking for something
+new, or picking one of the options is not. Neither is a finding of the
+automated review.
+
+- **Say what the session got wrong,** in one sentence, starting with "I".
+  Never quote or name the person, and never put in a secret or anything
+  the ticket should not show: the note is as public as the ticket.
+- **When it is about a problem noted before,** add `--same-as K`, K being
+  that note's number. `lunamill corrections list N` prints them, also after
+  the conversation was shortened.
+- **With no ticket yet,** leave N out.
+- **When it prints `Stop here`,** do what it says.
+- An agent the session starts notes none. A session in the cloud notes
+  what the person's review it answers corrected.
+
 ## Changing the process
 
 Lunamill's skills, agents, rules, and review instructions under

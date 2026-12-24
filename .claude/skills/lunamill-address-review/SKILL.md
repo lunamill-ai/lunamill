@@ -120,6 +120,9 @@ author approve or request changes on their own pull request, so the
 reviews of an approver who is the pull request's author are all
 `COMMENTED`.
 
+Note what a person's review corrected, as "Corrections" in
+`.lunamill/rules.md` says, and never the automated review's findings.
+
 Every comment this skill posts contains `<!-- agent -->` (section 4), so a
 comment without it, from an account those commands count, is an
 approver's. Match with
