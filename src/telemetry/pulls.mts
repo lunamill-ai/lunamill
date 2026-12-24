@@ -14,8 +14,8 @@ type Ids = Pick<
   "pullStateId" | "ciRunId"
 >;
 
-/** A pull request's history, and every attempt of the runs on its
- * commits. */
+/** A pull request's history, and every attempt of the runs that are its
+ * own. */
 export type PullRead = { history: PullHistory; runs: WorkflowRun[] };
 
 /** The events that started the runs `lunamill pr wait-checks` waits on. */
@@ -95,9 +95,31 @@ export function pullEvents(
   return events;
 }
 
-/** Every attempt of the runs a push or a pull request started on each
- * pull request's commits, by pull request. A run on a commit two pull
- * requests share goes to the first. */
+/** Whether a run was created on the pull request's own branch while it was
+ * open. A branch's name can be used again, by a later pull request or in
+ * another repository, and a run again at any time, which moves its
+ * `startedAt`. */
+function ranOnBranch(r: WorkflowRun, h: PullHistory): boolean {
+  if (
+    h.headRepository === null ||
+    r.headRepository !== h.headRepository ||
+    r.branch !== h.branch
+  )
+    return false;
+  const last = h.timeline.findLast(
+    (e) => e.kind === "closed" || e.kind === "merged" || e.kind === "reopened",
+  );
+  const created = Date.parse(r.createdAt);
+  return (
+    created >= Date.parse(h.createdAt) &&
+    (!last || last.kind === "reopened" || created <= Date.parse(last.at))
+  );
+}
+
+/** Every attempt of the runs a push or a pull request started for each
+ * pull request, by pull request: first those on its own branch, whose
+ * commit a force push may since have replaced, then those on one of its
+ * commits. A run on a commit two pull requests share goes to the first. */
 export async function readRuns(
   host: CodeHost,
   of: { since: string } | { branch: string },
@@ -107,18 +129,24 @@ export async function readRuns(
     COUNTED.has(r.event),
   );
   const taken = new Set<number>();
-  const by = new Map<number, WorkflowRun[]>();
-  for (const h of histories) {
-    const commits = new Set(h.commits);
-    const mine: WorkflowRun[] = [];
+  const by = new Map(histories.map((h) => [h.number, [] as WorkflowRun[]]));
+  const take = async (
+    h: PullHistory,
+    isMine: (r: WorkflowRun) => boolean,
+  ): Promise<void> => {
+    const mine = by.get(h.number)!;
     for (const r of runs) {
-      if (taken.has(r.id) || !commits.has(r.sha)) continue;
+      if (taken.has(r.id) || !isMine(r)) continue;
       taken.add(r.id);
       for (let a = 1; a < r.attempt; a++)
         mine.push(await host.runAttempt(r.id, a));
       mine.push(r);
     }
-    by.set(h.number, mine);
+  };
+  for (const h of histories) await take(h, (r) => ranOnBranch(r, h));
+  for (const h of histories) {
+    const commits = new Set(h.commits);
+    await take(h, (r) => commits.has(r.sha));
   }
   return by;
 }

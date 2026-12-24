@@ -1343,6 +1343,62 @@ describe("a cloud run's events", () => {
     expect(events[6]!.data).toEqual({ outcome: "pr", ms: 60000 });
   });
 
+  it("builds the recorded pull request's working time and windows from its cloud runs", () => {
+    const RUNS = [
+      [
+        "build",
+        "47711d58-698f-4511-93b0-bbbfea63c1e9",
+        "00:27:51.095",
+        "01:08:09.263",
+      ],
+      [
+        "review",
+        "633b0bad-7111-46dc-ab93-4da8b2c5d96f",
+        "01:14:23.764",
+        "01:16:44.143",
+      ],
+      [
+        "answer",
+        "511b167b-b1e3-42a1-aa74-68b23cb7aefa",
+        "01:19:00.024",
+        "01:26:15.780",
+      ],
+      [
+        "review",
+        "dd4e5992-03f5-4b6b-bae9-a578dc151a68",
+        "01:28:41.876",
+        "01:29:22.551",
+      ],
+      [
+        "review",
+        "848c0a6c-9f0c-41ed-8cc5-c065b9311578",
+        "02:34:52.288",
+        "02:36:29.912",
+      ],
+    ] as const;
+    const recorded = JSON.parse(
+      readFileSync(
+        new URL(
+          "../packages/telemetry/fixtures/pull-requests.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    ).find((f: { pr: number }) => f.pr === 222);
+    const at = (time: string) => `2026-12-24T${time}Z`;
+    expect(
+      RUNS.flatMap(([kind, session, started, ended]) =>
+        made(
+          usage({ session, started: at(started), ended: at(ended), runs: [] }),
+          { pull: 222, opened: false },
+          { kind, repository: "lunamill-ai/lunamill", ticket: "219" },
+        ).events.filter(
+          (e) => e.type === "session.working" || e.type === "session.work",
+        ),
+      ),
+    ).toEqual(recorded.session);
+  });
+
   it("names the run's ticket on the window of a run with no pull request, and its kind as the stage", () => {
     const { events } = made(
       usage(),

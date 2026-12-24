@@ -2025,6 +2025,7 @@ describe("a pull request's history", () => {
     updatedAt: "2026-11-03T09:00:00Z",
     isDraft: false,
     headRefName: "fix",
+    headRepository: { nameWithOwner: "fork/widgets" },
     commits: page([{ commit: { oid: A } }]),
     timelineItems: page([
       entry("ReadyForReviewEvent", "2026-11-01T10:00:00Z"),
@@ -2037,13 +2038,14 @@ describe("a pull request's history", () => {
   });
   const one = (pr: unknown) => ({ data: { repository: { pullRequest: pr } } });
 
-  it("reads when it opened, whether it is a draft, its branch, its commits, and each entry of its timeline", async () => {
-    const { p } = pulls([[/query PullHistory\(/, one(history())]]);
+  it("reads when it opened, whether it is a draft, its branch and that branch's repository, its commits, and each entry of its timeline", async () => {
+    const { p, calls } = pulls([[/query PullHistory\(/, one(history())]]);
     expect(await p.pullHistory(5)).toEqual({
       number: 5,
       createdAt: "2026-11-01T09:00:00Z",
       isDraft: false,
       branch: "fix",
+      headRepository: "fork/widgets",
       commits: [A],
       timeline: [
         { kind: "ready", at: "2026-11-01T10:00:00Z" },
@@ -2053,6 +2055,14 @@ describe("a pull request's history", () => {
         { kind: "merged", at: "2026-11-03T09:00:00Z" },
       ],
     });
+    expect(calls[0]).toMatch(/headRepository \{ nameWithOwner \}/);
+  });
+
+  it("gives no repository for the branch of a pull request whose fork is gone", async () => {
+    const { p } = pulls([
+      [/query PullHistory\(/, one(history({ headRepository: null }))],
+    ]);
+    expect((await p.pullHistory(5)).headRepository).toBeNull();
   });
 
   it("reads the commits and the timeline page by page", async () => {
@@ -2135,9 +2145,12 @@ describe("a pull request's history", () => {
     run_attempt: 2,
     workflow_id: 71,
     event: "pull_request",
+    head_branch: "fix",
+    head_repository: { full_name: "fork/widgets" },
     head_sha: A,
     status: "completed",
     conclusion: "success",
+    created_at: "2026-11-01T09:30:00Z",
     run_started_at: "2026-11-01T10:00:00Z",
     updated_at: "2026-11-01T10:04:00Z",
     ...over,
@@ -2147,9 +2160,12 @@ describe("a pull request's history", () => {
     attempt: 2,
     workflow: 71,
     event: "pull_request",
+    branch: "fix",
+    headRepository: "fork/widgets",
     sha: A,
     status: "completed",
     conclusion: "success",
+    createdAt: "2026-11-01T09:30:00Z",
     startedAt: "2026-11-01T10:00:00Z",
     updatedAt: "2026-11-01T10:04:00Z",
   };

@@ -132,6 +132,9 @@ export type PullHistory = {
   isDraft: boolean;
   /** The branch it was opened from. */
   branch: string;
+  /** The repository that branch is in, as `owner/name`, or null when it is
+   * gone. */
+  headRepository: string | null;
   /** Every commit's full ID. */
   commits: string[];
   /** Oldest first. */
@@ -146,10 +149,17 @@ export type WorkflowRun = {
   workflow: number;
   /** What started it, such as `push` or `pull_request`. */
   event: string;
+  /** The branch it ran on, and the repository that branch is in, as
+   * `owner/name`: a fork's for a pull request from one. */
+  branch: string | null;
+  headRepository: string | null;
   sha: string;
   /** `completed` once it has finished. */
   status: string;
   conclusion: string | null;
+  /** When the run was created: the same on each attempt. */
+  createdAt: string;
+  /** When this attempt started. */
   startedAt: string;
   /** When it last changed: when it finished, once it has. */
   updatedAt: string;

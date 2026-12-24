@@ -28,6 +28,7 @@ const history = (over: Partial<PullHistory> = {}): PullHistory => ({
   createdAt: "2026-11-01T09:00:00Z",
   isDraft: false,
   branch: "fix",
+  headRepository: REPO,
   commits: [A, B],
   timeline: [],
   ...over,
@@ -38,9 +39,12 @@ const run = (over: Partial<WorkflowRun> = {}): WorkflowRun => ({
   attempt: 1,
   workflow: 71,
   event: "pull_request",
+  branch: "fix",
+  headRepository: REPO,
   sha: A,
   status: "completed",
   conclusion: "success",
+  createdAt: "2026-11-01T09:01:00Z",
   startedAt: "2026-11-01T09:01:00Z",
   updatedAt: "2026-11-01T09:05:00Z",
   ...over,
@@ -198,20 +202,23 @@ describe("a pull request's CI runs", () => {
   });
 });
 
-describe("reading the runs on a pull request's commits", () => {
+describe("reading a pull request's CI runs", () => {
   it("keeps the runs a push or a pull request started on one of its commits, with every earlier attempt", async () => {
     const host = memoryCodeHost([], {
       runs: [
-        { ...run({ id: 1 }), branch: "fix" },
-        { ...run({ id: 2, event: "push", sha: B }), branch: "fix" },
-        { ...run({ id: 3, event: "pull_request_target" }), branch: "fix" },
-        { ...run({ id: 4, event: "schedule" }), branch: "fix" },
-        { ...run({ id: 5, sha: "c".repeat(40) }), branch: "fix" },
-        { ...run({ id: 6, attempt: 1, conclusion: "failure" }), branch: "fix" },
-        { ...run({ id: 6, attempt: 2 }), branch: "fix" },
+        run({ id: 1 }),
+        run({ id: 2, event: "push", sha: B }),
+        run({ id: 3, event: "pull_request_target" }),
+        run({ id: 4, event: "schedule" }),
+        run({ id: 5, sha: "c".repeat(40) }),
+        run({ id: 6, attempt: 1, conclusion: "failure" }),
+        run({ id: 6, attempt: 2 }),
       ],
     }).codeHost;
-    const runs = await readRuns(host, { branch: "fix" }, [history()]);
+    // With no repository for its branch, only its commits can match.
+    const runs = await readRuns(host, { branch: "fix" }, [
+      history({ headRepository: null }),
+    ]);
     expect(runs.get(31)!.map((r) => [r.id, r.attempt])).toEqual([
       [1, 1],
       [2, 1],
@@ -222,7 +229,7 @@ describe("reading the runs on a pull request's commits", () => {
 
   it("gives a run on a commit two pull requests share to the first one read", async () => {
     const host = memoryCodeHost([], {
-      runs: [{ ...run({ id: 1 }), branch: "fix" }],
+      runs: [run({ id: 1, branch: "elsewhere" })],
     }).codeHost;
     const runs = await readRuns(host, { since: "2026-11-01T00:00:00Z" }, [
       history({ number: 31 }),
@@ -231,10 +238,101 @@ describe("reading the runs on a pull request's commits", () => {
     expect([runs.get(31)?.length, runs.get(32)?.length]).toEqual([1, 0]);
   });
 
+  const REPLACED = "c".repeat(40);
+  const closed = { kind: "closed", at: "2026-11-02T09:00:00Z" } as const;
+  const reopened = { kind: "reopened", at: "2026-11-02T10:00:00Z" } as const;
+  const merged = { kind: "merged", at: "2026-11-03T09:00:00Z" } as const;
+  const kept = async (h: PullHistory, runs: WorkflowRun[]) =>
+    (
+      await readRuns(memoryCodeHost([], { runs }).codeHost, { branch: "fix" }, [
+        h,
+      ])
+    )
+      .get(h.number)!
+      .map((r) => [r.id, r.attempt]);
+
+  it("keeps every attempt of a run on its branch whose commit a force push replaced", async () => {
+    expect(
+      await kept(history(), [
+        run({ id: 1, attempt: 1, sha: REPLACED, conclusion: "failure" }),
+        run({ id: 1, attempt: 2, sha: REPLACED }),
+      ]),
+    ).toEqual([
+      [1, 1],
+      [1, 2],
+    ]);
+  });
+
+  it("goes by when a run was created, not by when it was run again", async () => {
+    const again = (id: number, createdAt: string, startedAt: string) =>
+      run({ id, sha: REPLACED, createdAt, startedAt });
+    expect(
+      await kept(history({ timeline: [merged] }), [
+        again(1, "2026-11-01T09:01:00Z", "2026-11-04T09:00:00Z"),
+        again(2, "2026-10-31T09:00:00Z", "2026-11-01T09:01:00Z"),
+      ]),
+    ).toEqual([[1, 1]]);
+  });
+
+  it.each([
+    ["the moment it opened", [], "2026-11-01T09:00:00Z"],
+    ["the moment it merged", [merged], merged.at],
+    ["after it was reopened", [closed, reopened], "2026-11-02T11:00:00Z"],
+  ])(
+    "keeps a run on a replaced commit that was created %s",
+    async (_, timeline, createdAt) => {
+      expect(
+        await kept(history({ timeline: [...timeline] }), [
+          run({ sha: REPLACED, createdAt }),
+        ]),
+      ).toEqual([[9001, 1]]);
+    },
+  );
+
+  it.each([
+    ["before it opened", [], "2026-11-01T08:59:59Z"],
+    ["after it merged", [merged], "2026-11-03T09:00:01Z"],
+    ["after it closed", [closed], "2026-11-02T09:00:01Z"],
+  ])(
+    "leaves out a run on its branch, on another commit, that was created %s",
+    async (_, timeline, createdAt) => {
+      expect(
+        await kept(history({ timeline: [...timeline] }), [
+          run({ id: 1, sha: REPLACED, createdAt }),
+          run({ id: 2, createdAt }),
+        ]),
+      ).toEqual([[2, 1]]);
+    },
+  );
+
+  it.each([
+    ["in another repository", REPO, "fork/widgets"],
+    ["when both repositories are gone", null, null],
+  ])(
+    "leaves out a run on a branch of the same name %s, on another commit",
+    async (_, ofPull, ofRun) => {
+      expect(
+        await kept(history({ headRepository: ofPull }), [
+          run({ id: 1, sha: REPLACED, headRepository: ofRun }),
+          run({ id: 2, headRepository: ofRun }),
+        ]),
+      ).toEqual([[2, 1]]);
+    },
+  );
+
+  it("gives a run on a commit two pull requests hold to the one whose branch it ran on", async () => {
+    const host = memoryCodeHost([], { runs: [run()] }).codeHost;
+    const runs = await readRuns(host, { since: "2026-11-01T00:00:00Z" }, [
+      history({ number: 31, branch: "other" }),
+      history({ number: 32 }),
+    ]);
+    expect([runs.get(31)?.length, runs.get(32)?.length]).toEqual([0, 1]);
+  });
+
   it("reads one pull request's history, then the runs on its branch", async () => {
     const { codeHost: host, log } = memoryCodeHost([], {
       histories: [history()],
-      runs: [{ ...run(), branch: "fix" }],
+      runs: [run()],
     });
     const read = await readPull(host, 31);
     expect([read.history.number, read.runs.length]).toEqual([31, 1]);
@@ -253,7 +351,7 @@ describe("reading the runs on a pull request's commits", () => {
           updatedAt: "2026-10-01T00:00:00Z",
         },
       ],
-      runs: [{ ...run(), startedAt: "2026-11-20T09:00:00Z", branch: "fix" }],
+      runs: [run({ startedAt: "2026-11-20T09:00:00Z" })],
     });
     const read = await readPulls(host, "2026-11-10T00:00:00Z");
     expect(read.histories.map((h) => h.number)).toEqual([31]);
@@ -324,7 +422,7 @@ describe("a command's read of its own pull request or ticket", () => {
   it("queues the pull request's states and CI runs as GitHub records them", async () => {
     const { codeHost } = memoryCodeHost([], {
       histories: [history()],
-      runs: [{ ...run(), branch: "fix" }],
+      runs: [run()],
     });
     await recordPull(codeHost, REPO, 31, env, deps());
     expect(queued().map((e) => [e.id, e.type, e.at])).toEqual([

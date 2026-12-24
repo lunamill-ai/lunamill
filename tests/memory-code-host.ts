@@ -65,8 +65,8 @@ export type MemoryCodeHostOptions = {
   >;
   /** Each pull request's history, with when it last changed. */
   histories?: (PullHistory & { updatedAt?: string })[];
-  /** Every attempt of every workflow run, with the branch it ran on. */
-  runs?: (WorkflowRun & { branch?: string })[];
+  /** Every attempt of every workflow run. */
+  runs?: WorkflowRun[];
   /** The files runs kept, each as its `events.json`. */
   kept?: { run: number; name: string; createdAt: string; file: string }[];
   /** What each operation fails with, to test a command's failure path. */
@@ -367,16 +367,14 @@ export function memoryCodeHost(
     },
     async workflowRuns(of) {
       called("workflowRuns", JSON.stringify(of));
-      const newest = new Map<number, WorkflowRun & { branch?: string }>();
+      const newest = new Map<number, WorkflowRun>();
       for (const r of options.runs ?? [])
         if ((newest.get(r.id)?.attempt ?? 0) < r.attempt) newest.set(r.id, r);
-      return [...newest.values()]
-        .filter((r) =>
-          "since" in of
-            ? r.startedAt.slice(0, 10) >= of.since.slice(0, 10)
-            : r.branch === of.branch,
-        )
-        .map(({ branch: _, ...run }) => run);
+      return [...newest.values()].filter((r) =>
+        "since" in of
+          ? r.startedAt.slice(0, 10) >= of.since.slice(0, 10)
+          : r.branch === of.branch,
+      );
     },
     async runAttempt(run, attempt) {
       called("runAttempt", run, attempt);
@@ -384,8 +382,7 @@ export function memoryCodeHost(
         (r) => r.id === run && r.attempt === attempt,
       );
       if (!found) throw new NotFoundError(`attempt ${attempt} of run ${run}`);
-      const { branch: _, ...rest } = found;
-      return rest;
+      return found;
     },
     async recentPulls(since) {
       called("recentPulls", since);
