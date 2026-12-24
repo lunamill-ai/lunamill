@@ -15,6 +15,7 @@ import {
   type Source,
   type Style,
   type Target,
+  hookOutput,
 } from "../src/status.mts";
 import type {
   Board,
@@ -1270,6 +1271,63 @@ describe("main --hook", () => {
     expect(out).toEqual([
       "Work status: could not read GitHub (Error: gh: HTTP 401 Bad credentials)",
     ]);
+  });
+});
+
+describe("hookOutput", () => {
+  const deps = (over: Partial<Deps> = {}) => {
+    const out: string[] = [];
+    const d: Deps = {
+      source: fixtureSource(new Error("gh: HTTP 401 Bad credentials")).source,
+      settings: fakeSettings,
+      env: {},
+      now: () => NOW,
+      out: into(out),
+      sleep: () => new Promise(() => {}),
+      write: () => {},
+      onInterrupt: () => {},
+      ...over,
+    };
+    return { d, out };
+  };
+
+  it("holds the lines main --hook prints, as the plain printer writes them, and prints none", async () => {
+    const { d, out } = deps({ source: fixtureSource().source });
+    const printed = deps({ source: fixtureSource().source });
+    await main(["--hook"], printed.d);
+
+    const held = await hookOutput(d);
+
+    expect(held).toEqual({
+      code: 0,
+      lines: printed.out,
+      config: false,
+    });
+    expect(out).toEqual([]);
+  });
+
+  it("holds one line when a read fails, which is not the config's", async () => {
+    expect(await hookOutput(deps().d)).toEqual({
+      code: 0,
+      lines: [
+        "Work status: could not read GitHub (Error: gh: HTTP 401 Bad credentials)",
+      ],
+      config: false,
+    });
+  });
+
+  it("holds the config's message, and says so, when the settings can't be read", async () => {
+    const message =
+      ".lunamill/config.yaml changed since the last sync. Run: lunamill sync";
+    const { d } = deps({
+      settings: () => Promise.reject(new SettingsError(message)),
+    });
+
+    expect(await hookOutput(d)).toEqual({
+      code: 0,
+      lines: [message],
+      config: true,
+    });
   });
 });
 

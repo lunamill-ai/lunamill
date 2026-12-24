@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -17,6 +18,8 @@ import { main, recordOf, type Deps } from "../src/session-end.mts";
 import {
   freshRecord,
   machineSessions,
+  readingOf,
+  runsReading,
 } from "../src/telemetry/session-send.mts";
 import {
   readRecord,
@@ -537,6 +540,164 @@ describe("the sweep before session-end's send", () => {
 
     expect(ofSession(sent, "quiet", "session.request")).toHaveLength(1);
     expect(ofSession(sent, "s1", "session.request")).toHaveLength(1);
+  });
+});
+
+describe("the sweep after runs are read differently", () => {
+  /** A quiet session with a skill still open, whose run ends at its last
+   * entry, written two hours ago. */
+  function quietWithRun() {
+    transcript("quiet", "2026-11-29T12:30:00.000Z", 2 * HOUR);
+    writeFileSync(
+      transcriptOf("quiet"),
+      [
+        ...skillCall("toolu_q", "2026-11-29T12:02:00.000Z"),
+        { type: "user", timestamp: "2026-11-29T12:25:00.000Z" },
+      ]
+        .map((l) => JSON.stringify(l))
+        .join("\n"),
+    );
+    const t = (Date.now() - 2 * HOUR) / 1000;
+    utimesSync(transcriptOf("quiet"), t, t);
+    record("quiet");
+  }
+
+  /** Sweeps once with `reading`, then forgets that the app took the run's
+   * end, as if that reading had sent it at another time. Returns its id. */
+  async function sweptWithout(reading: string): Promise<string> {
+    transcript("s1", "2026-11-29T12:30:00.000Z");
+    record("s1");
+    quietWithRun();
+    const first = app();
+    await main(deps({ send: { fetch: first.f, cwd: dir, reading } }));
+    const [ended] = ofSession(first.sent, "quiet", "run.ended");
+    const kept = readRecord(env, "quiet")!;
+    writeRecord(env, {
+      ...kept,
+      taken: kept.taken.filter((id) => id !== ended!.id),
+    });
+    return ended!.id!;
+  }
+
+  it("does session-end again for a quiet session another reading swept, sending only the end it moved, and keeps both readings", async () => {
+    const id = await sweptWithout("old");
+    const { f, sent } = app();
+
+    await main(deps({ send: { fetch: f, cwd: dir, reading: "new" } }));
+
+    expect(sent.filter((e) => e.session === "quiet")).toEqual([
+      expect.objectContaining({ id, type: "run.ended" }),
+    ]);
+    expect(readRecord(env, "quiet")!.sweptWith).toEqual(["old", "new"]);
+  });
+
+  it("leaves a quiet session alone when its record keeps this reading", async () => {
+    await sweptWithout("old");
+    const { f, sent } = app();
+
+    await main(deps({ send: { fetch: f, cwd: dir, reading: "old" } }));
+
+    expect(sent.filter((e) => e.session === "quiet")).toEqual([]);
+  });
+
+  it("leaves it for session-end's sweep when a command sweeps before its own send", async () => {
+    await sweptWithout("another Lunamill");
+    const { f, sent } = app();
+    vi.stubGlobal("fetch", f);
+
+    await machineSessions(env).send("s1", "acme/app", []);
+
+    expect(sent.filter((e) => e.session === "quiet")).toEqual([]);
+  });
+
+  it("reads a record swept before readings were kept again", async () => {
+    const id = await sweptWithout("old");
+    const { sweptWith: _, ...kept } = readRecord(env, "quiet")!;
+    writeRecord(env, kept);
+    const { f, sent } = app();
+
+    await main(deps({ send: { fetch: f, cwd: dir, reading: "old" } }));
+
+    expect(sent.filter((e) => e.session === "quiet")).toEqual([
+      expect.objectContaining({ id, type: "run.ended" }),
+    ]);
+  });
+
+  it("sweeps a session written since it was swept as before, and keeps this reading alone", async () => {
+    await sweptWithout("old");
+    const t = (Date.now() - 2 * HOUR + 1000) / 1000;
+    utimesSync(transcriptOf("quiet"), t, t);
+
+    await main(deps({ send: { fetch: app().f, cwd: dir, reading: "new" } }));
+
+    expect(readRecord(env, "quiet")!.sweptWith).toEqual(["new"]);
+  });
+});
+
+describe("the readings a record keeps", () => {
+  const stored = (sweptWith: unknown) => {
+    mkdirSync(recordsDir(env), { recursive: true });
+    writeFileSync(
+      join(recordsDir(env), "raw.json"),
+      JSON.stringify({
+        session: "raw",
+        firstSeen: "2026-11-29T12:00:00.000Z",
+        taken: [],
+        sweptWith,
+      }),
+    );
+    return readRecord(env, "raw")!.sweptWith;
+  };
+
+  it("reads anything but a list as none", () => {
+    expect(stored("0.1.31")).toBeUndefined();
+  });
+
+  it("keeps only the readings in a list", () => {
+    expect(stored(["0.1.31", 3, null])).toEqual(["0.1.31"]);
+  });
+});
+
+describe("the reading of runs", () => {
+  const read = () => "export const runs = 1;";
+
+  it("is the version when run as a single file", () => {
+    expect(readingOf({ singleFile: true, version: () => "0.1.31", read })).toBe(
+      "0.1.31",
+    );
+  });
+
+  it("is a hash of the module's content from a checkout, which changes with it", () => {
+    const one = readingOf({ singleFile: false, version: () => "0", read });
+    const two = readingOf({
+      singleFile: false,
+      version: () => "0",
+      read: () => "export const runs = 2;",
+    });
+    expect(one).toMatch(/^[0-9a-f]{16}$/);
+    expect(two).toMatch(/^[0-9a-f]{16}$/);
+    expect(one).not.toBe(two);
+  });
+
+  it("is, from this checkout, the hash of src/lib/runs.mts", () => {
+    expect(runsReading()).toBe(
+      createHash("sha256")
+        .update(readFileSync("src/lib/runs.mts", "utf8"))
+        .digest("hex")
+        .slice(0, 16),
+    );
+  });
+
+  it("is the version when the module cannot be read", () => {
+    expect(
+      readingOf({
+        singleFile: false,
+        version: () => "0.0.0-development",
+        read: () => {
+          throw new Error("ENOENT");
+        },
+      }),
+    ).toBe("0.0.0-development");
   });
 });
 

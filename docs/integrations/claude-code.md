@@ -94,7 +94,9 @@ you start, never in a [cloud run](../reference/glossary.md#cloud-run):
 - **Before an unattended build writes under `.claude/`:** approves it,
   except for `settings.json` and `settings.local.json`.
 - **When a session starts:** shows unfinished branches and where each
-  ticket stands.
+  ticket stands, and in a worktree, brings your main checkout's skills,
+  agents, and hooks up to date
+  ([A session in a worktree](#a-session-in-a-worktree)).
 - **Before a file is read, searched, or listed:** refuses Lunamill's
   [credentials file](../security/credentials.md#the-file-on-your-machine).
 - **Before an agent starts:** ties each reader to its ticket when a session
@@ -111,6 +113,32 @@ explains:
 
 ```bash
 curl -fsSL https://github.com/lunamill-ai/lunamill/releases/latest/download/install.sh | LUNAMILL_INSTALL_DIR=/usr/local/bin sh
+```
+
+### A session in a worktree
+
+A session that Claude Code's desktop app starts in a worktree, a second
+folder checked out from the same repository, loads its skills, agents,
+and hooks from your main checkout, the folder you cloned, not from the
+worktree. So if you haven't pulled your main checkout since Lunamill's
+skills last changed, the session follows the old ones.
+
+When a session starts in a worktree, Lunamill fetches your default branch
+and checks whether your main checkout is behind it. If it is, the main
+checkout is on the default branch, and it has no uncommitted changes,
+Lunamill pulls the default branch into it, which loses nothing. The
+session follows the new skills from then on, and says:
+
+```text
+✓ Brought the main checkout at /home/you/acme up to origin/main, so this session's skills are the newest.
+```
+
+Otherwise it leaves the main checkout alone, and the session shows you why
+and the command to run, such as:
+
+```text
+? This session's skills come from the main checkout at /home/you/acme, which is behind origin/main and was left as it is: it has uncommitted changes.
+  To use the newest, commit or stash them, then: git -C /home/you/acme pull --ff-only
 ```
 
 ## Limits that come from Claude Code

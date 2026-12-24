@@ -1,6 +1,20 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  // The telemetry package's own source, not its dist/, which only `npm ci`
+  // builds: a pull can leave it stale, and a worktree that borrows the main
+  // checkout's node_modules would test the main checkout's.
+  resolve: {
+    alias: [
+      {
+        find: /^@lunamill-ai\/telemetry$/,
+        replacement: fileURLToPath(
+          new URL("./packages/telemetry/src/index.mts", import.meta.url),
+        ),
+      },
+    ],
+  },
   test: {
     // A session in the cloud runs these with its own set.
     // Nor does a test send telemetry from a machine that holds a key.

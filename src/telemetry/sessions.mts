@@ -33,6 +33,9 @@ export type SessionRecord = {
   /** When its transcripts were last written as of a sweep after which the
    * app had taken everything. */
   sweptAt?: number | null;
+  /** Each reading of runs that has swept it since then, as `runsReading`
+   * gives them. */
+  sweptWith?: string[];
   /** The sessions its agents that work for a ticket are sent as. */
   agentSessions?: string[];
 };
@@ -53,7 +56,14 @@ export function readRecord(env: Env, session: string): SessionRecord | null {
     ) as SessionRecord;
     if (typeof r.session !== "string" || Number.isNaN(Date.parse(r.firstSeen)))
       return null;
-    return { ...r, taken: Array.isArray(r.taken) ? r.taken : [] };
+    const { sweptWith, ...rest } = r;
+    return {
+      ...rest,
+      taken: Array.isArray(r.taken) ? r.taken : [],
+      ...(Array.isArray(sweptWith)
+        ? { sweptWith: sweptWith.filter((s) => typeof s === "string") }
+        : {}),
+    };
   } catch {
     return null;
   }

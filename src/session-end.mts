@@ -3,6 +3,7 @@
 // sweeps the machine's quiet sessions, and makes the session's last send.
 // Nobody reads its output, and a failure is never the person's.
 import { branchDeps } from "./lib/default-branch.mts";
+import { readInput } from "./lib/hook-input.mts";
 import {
   endSession,
   freshRecord,
@@ -78,21 +79,15 @@ export async function main(d: Deps): Promise<number> {
   try {
     const record = await recordOf(d);
     if (!record) return 0;
-    await sweep(d.env, record.session, d.send);
+    // Only this sweep reads a session again after runs are read
+    // differently: it runs in the background, so no command waits on it.
+    await sweep(d.env, record.session, { ...d.send, reread: true });
     await endSession(record, d.env, { waitMs: 5000, ...d.send });
   } catch {
     // Nothing is shown, and the next command's sweep tries again.
   }
   return 0;
 }
-
-/** What a hook was given on standard input, or nothing at a terminal. */
-export const readInput = async (): Promise<string> => {
-  if (process.stdin.isTTY) return "";
-  const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks).toString("utf8");
-};
 
 /** `lunamill session-end`. */
 export async function run(): Promise<number> {
