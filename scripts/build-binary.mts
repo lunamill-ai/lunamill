@@ -89,17 +89,6 @@ function build(version: string, targets: string[]): void {
     );
 
   mkdirSync(BUILD, { recursive: true });
-  // The telemetry package is bundled from its dist/, which only `npm ci`
-  // builds: one left from before a pull would refuse the newer events.
-  execFileSync(
-    process.execPath,
-    [
-      createRequire(import.meta.url).resolve("typescript/bin/tsc"),
-      "-p",
-      join(ROOT, "packages", "telemetry", "tsconfig.json"),
-    ],
-    { stdio: "inherit" },
-  );
   writeFileSync(
     join(BUILD, "embedded.mts"),
     `export const FILES: Record<string, string> = ${JSON.stringify(embeddedFiles(version), null, 1)};\n`,
