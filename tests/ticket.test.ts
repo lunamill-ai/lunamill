@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SessionNotes } from "../src/lib/session-corrections.mts";
 import {
   claimOutcome,
   main,
@@ -251,6 +252,89 @@ afterEach(() => {
 
 const last = (m: ReturnType<typeof memoryTickets>, n: number) =>
   m.comments(n).at(-1)?.body ?? "";
+
+describe("the corrections a session keeps", () => {
+  const kept = () => {
+    const s = {
+      notes: {
+        kept: [
+          { text: "I offered three designs.", stage: "refine", sameAs: null },
+          { text: "I offered two designs.", stage: null, sameAs: 1 },
+        ],
+        counts: { "kept:1": 2 },
+      } as SessionNotes,
+      read: () => structuredClone(s.notes),
+      write: (n: SessionNotes) => void (s.notes = structuredClone(n)),
+    };
+    return s;
+  };
+  const notesOn = (memory: ReturnType<typeof deps>["memory"], n: number) =>
+    memory
+      .comments(n)
+      .map((c) => c.body)
+      .find((b) => b.includes("<!-- corrections: v1 -->"));
+  const stderr = () => {
+    const lines: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((l) => void lines.push(l));
+    return lines;
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it("move to the ticket a claim claims, printing only on standard error", async () => {
+    const { d, out, memory } = deps();
+    const notes = kept();
+    d.notes = notes;
+    const err = stderr();
+
+    expect(await main(["claim", "7"], d)).toBe(0);
+    expect(out).toEqual(["claimed"]);
+    expect(err).toEqual(["✓ Moved 2 notes to #7, as 1 and 2"]);
+    expect(notesOn(memory, 7)).toContain(
+      "1. While refining: I offered three designs.\n2. I offered two designs. Same problem as 1.",
+    );
+    expect(notes.notes.kept).toEqual([]);
+  });
+
+  it("stay when the claim is blocked", async () => {
+    const { d, memory } = deps([{ number: 7 }, { number: 3 }]);
+    memory.blockers.set("7", ["3"]);
+    const notes = kept();
+    d.notes = notes;
+    stderr();
+
+    await main(["claim", "7"], d);
+    expect(notes.notes.kept).toHaveLength(2);
+  });
+
+  it("move to the one ticket refining starts on, and not to several", async () => {
+    const one = deps([{ number: 9 }]);
+    one.d.notes = kept();
+    const err = stderr();
+    await main(["refining", "9"], one.d);
+    expect(one.out).toEqual(["posted"]);
+    expect(err).toEqual(["✓ Moved 2 notes to #9, as 1 and 2"]);
+
+    const several = deps([{ number: 8 }, { number: 9 }]);
+    const notes = kept();
+    several.d.notes = notes;
+    await main(["refining", "8", "9"], several.d);
+    expect(notes.notes.kept).toHaveLength(2);
+  });
+
+  it("say they stay when the ticket can't be written, and the command does its work", async () => {
+    const { d, out } = deps();
+    const notes = kept();
+    d.notes = {
+      ...notes,
+      read: () => {
+        throw new Error("unreadable");
+      },
+    };
+    stderr();
+    expect(await main(["claim", "7"], d)).toBe(0);
+    expect(out).toEqual(["claimed"]);
+  });
+});
 
 describe("claim", () => {
   it("waits between posting its claim and reading the comments back", async () => {
@@ -2584,6 +2668,22 @@ describe("answers", () => {
         "1: go with option B. 2 is fine as written.",
       ].join("\n"),
     );
+  });
+
+  it("leaves out the corrections comment, which is the session's own", async () => {
+    const NOTES = said(
+      14,
+      "alice",
+      `**Corrections on this ticket**\n\n1. I offered three.\n\n<!-- corrections: v1 -->\n${AGENT}`,
+      4,
+    );
+    const { d, out } = deps([{ number: 28, comments: [REPLY, NOTES] }], {
+      deciders: ["alice"],
+    });
+    await main(["answers", "28"], d);
+    expect(out.filter((l) => l.startsWith("---"))).toEqual([
+      "--- comment 11 by alice at 2026-11-22T16:01:00Z",
+    ]);
   });
 
   it("prints the answers oldest first", async () => {

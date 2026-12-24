@@ -186,6 +186,8 @@ function checked(d: PublishDeps, clone: string): BundleAnswer {
 const isOpen = ({ argv }: Asked) => argv[0] === "pr" && argv[1] === "open";
 const isStop = ({ argv }: Asked) =>
   argv[0] === "ticket" && (argv[1] === "stop" || argv[1] === "end");
+const isCorrection = ({ argv }: Asked) =>
+  argv[0] === "corrections" && argv[1] === "add";
 
 /** Why nothing of the session's is pushed, found before anything is, since a
  * branch pushed with nothing to show for it is work nobody sees. */
@@ -419,6 +421,42 @@ async function pushed(
   return { tip: null, refused: true };
 }
 
+/** Adds a correction the session asked for to this run's ticket, or its
+ * pull request with none, with the run's stage. */
+async function noteCorrection(
+  d: PublishDeps,
+  may: Asked,
+  pull: number | null,
+): Promise<void> {
+  const words = may.argv.slice(2);
+  const flag = words.indexOf("--same-as");
+  const sameAs = flag === -1 ? null : Number(words[flag + 1]);
+  const rest = words.filter(
+    (_, i) => flag === -1 || (i !== flag && i !== flag + 1),
+  );
+  const what = rest.at(-1) ?? "";
+  const on =
+    d.run.ticket !== null
+      ? { ticket: d.run.ticket }
+      : pull !== null
+        ? { pull }
+        : null;
+  if (on === null) {
+    d.out("Refused: lunamill corrections add: no ticket or pull request");
+    return;
+  }
+  const { addFromRun } = await import("./corrections.mts");
+  await addFromRun(
+    on,
+    { sameAs, what, stage: d.run.kind === "answer" ? "answer" : "build" },
+    {
+      tickets: d.tickets,
+      codeHost: d.codeHost,
+      log: (line) => d.out(`  ${line}`),
+    },
+  );
+}
+
 export async function publish(d: PublishDeps): Promise<number> {
   const { run } = d;
   const requests = join(d.dir, "out/request.json");
@@ -456,7 +494,8 @@ export async function publish(d: PublishDeps): Promise<number> {
   const { tip, refused } = await pushed(d, asked, mine);
   // What it says of commits that were not pushed is not true, so only what
   // stands without them is done.
-  if (refused) asked = asked.filter(isStop);
+  // A correction is true whether or not the commits went.
+  if (refused) asked = asked.filter((a) => isStop(a) || isCorrection(a));
   let failed = refused;
   for (const one of asked) {
     const may = allow(one, { ...mine, pull });
@@ -487,6 +526,10 @@ export async function publish(d: PublishDeps): Promise<number> {
           },
         );
         if (listed !== 0) failed = true;
+        continue;
+      }
+      if (isCorrection(may)) {
+        await noteCorrection(d, may, pull);
         continue;
       }
       const says = /^(?:(?:pr|ticket) comment|ticket open)$/.test(

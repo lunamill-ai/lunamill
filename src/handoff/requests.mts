@@ -89,6 +89,7 @@ for (const c of [
 /** Whether a command would write to the ticket system or the code host. */
 export function isWrite(argv: string[]): boolean {
   if (argv[0] === "follow-up") return true;
+  if (argv[0] === "corrections") return argv[1] === "add";
   return WRITES[`${argv[0]} ${argv[1]}`]?.(argv.slice(2)) ?? false;
 }
 
@@ -124,7 +125,9 @@ type Rule = {
   /** The words after the command's name: a check for each value, and each
    * flag with its own. A "dropped" flag's value is taken and not run. */
   words: ((word: string, run: ThisRun) => boolean)[];
-  flags?: Record<string, "file" | "title" | "alone" | "dropped">;
+  flags?: Record<string, "file" | "title" | "alone" | "dropped" | "number">;
+  /** Whether the first word may be left out. */
+  leading?: true;
   /** The flags it cannot do without. */
   needs?: string[];
   when?: (run: ThisRun) => boolean;
@@ -156,6 +159,13 @@ const RULES: Record<string, Rule> = {
   // bot's to describe.
   "follow-up": {
     words: [any, any],
+    when: (run) => run.kind === "build" || run.kind === "answer",
+  },
+  // A note goes on the run's own ticket, or its pull request with none.
+  "corrections add": {
+    words: [ownTicket, any],
+    flags: { "--same-as": "number" },
+    leading: true,
     when: (run) => run.kind === "build" || run.kind === "answer",
   },
   "pr open": {
@@ -196,6 +206,13 @@ export function allow(asked: Asked, run: ThisRun): Asked | { refused: string } {
   const files: Record<string, string> = {};
   const rest = asked.argv.slice(argv.length);
   let at = 0;
+  if (rule.leading) {
+    const flags = rule.flags ?? {};
+    const words = rest.filter(
+      (w, i) => !w.startsWith("-") && !Object.hasOwn(flags, rest[i - 1] ?? ""),
+    ).length;
+    if (words === rule.words.length - 1) at = 1;
+  }
   for (let i = 0; i < rest.length; i++) {
     const word = rest[i];
     const takes = Object.hasOwn(rule.flags ?? {}, word)
@@ -209,7 +226,10 @@ export function allow(asked: Asked, run: ThisRun): Asked | { refused: string } {
       const value = rest[++i];
       if (value === undefined) return refuse(`${word} has no value`);
       if (takes === "dropped") continue;
-      if (takes === "title") argv.push(word, oneLine(value, TITLE));
+      if (takes === "number") {
+        if (!/^\d+$/.test(value)) return refuse(`${word} takes a number`);
+        argv.push(word, value);
+      } else if (takes === "title") argv.push(word, oneLine(value, TITLE));
       else {
         if (!Object.hasOwn(asked.files, value))
           return refuse(`${value} was not handed over`);

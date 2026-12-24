@@ -162,6 +162,26 @@ describe("a Lunamill command in a session in the cloud", () => {
     ]);
   });
 
+  it("names a correction's ticket and never its words, and never tells the session to stop", () => {
+    const out: string[] = [];
+    const ask = (...argv: string[]) =>
+      intercept(
+        ["corrections", "add", ...argv],
+        handoffIn({ [HANDOFF]: build() })!,
+        (line) => out.push(line),
+      );
+    expect(ask("12", "I left out the empty state.")).toBe(0);
+    expect(ask("--same-as", "1", "I left out the error.")).toBe(0);
+    expect(ask("12", "--same-as", "1", "I left out the title.")).toBe(0);
+    expect(ask("13", "I left out the empty state.")).toBe(1);
+    expect(out).toEqual([
+      "Asked: lunamill corrections add 12",
+      "Asked: lunamill corrections add",
+      "Asked: lunamill corrections add 12",
+      "✗ Can't ask for this. lunamill corrections add 13: 13 is not this run's",
+    ]);
+  });
+
   it.each([
     ["ticket", "cost", "12"],
     ["pr", "cost", "31"],

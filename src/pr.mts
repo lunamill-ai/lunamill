@@ -48,6 +48,7 @@ import {
 import { BUNDLE_LIMIT, handoffIn } from "./handoff/index.mts";
 import { COMMITS, commitsFault, commitsIn } from "./handoff/links.mts";
 import { openRunner, type Run, type Runner } from "./runner/index.mts";
+import type { Store } from "./corrections.mts";
 import { refuseBareTags, refuseOverride } from "./guard-ticket-text.mts";
 import { labelOf, PR_LABELS, type Labels } from "./labels.mts";
 
@@ -85,7 +86,37 @@ export type Deps = {
   labels?: () => Promise<Labels["codeHost"]>;
   /** Whether the settings have the automated review on; on without it. */
   reviewOn?: () => Promise<boolean>;
+  /** The corrections the session keeps, in place of its file's. */
+  notes?: Store | null;
 };
+
+/** Moves the corrections the session keeps to the ticket a new pull request
+ * builds, from `--ticket` or the links in the body it was given, since the
+ * code host's own list can lag, or to the pull request with none. */
+async function moveCorrections(
+  d: Deps,
+  pull: number,
+  typed: string | null,
+  body: string,
+): Promise<void> {
+  try {
+    const { moveFromSession } = await import("./corrections.mts");
+    const tickets = d.tickets ? (await d.tickets()).tickets : null;
+    const links = tickets?.linksIn(body);
+    const key = typed ?? links?.closes[0] ?? links?.partOf[0] ?? null;
+    await moveFromSession(
+      key === null || !tickets ? { pull } : { ticket: key },
+      {
+        codeHost: d.codeHost,
+        ...(tickets ? { tickets } : {}),
+        ...(d.notes === undefined ? {} : { notes: d.notes }),
+      },
+      d.env ?? {},
+    );
+  } catch {
+    // The pull request is open; the notes stay kept for the next command.
+  }
+}
 
 /** The tickets a pull request builds, as lunamill counts them. */
 export async function pullTickets(d: Deps, pr: number) {
@@ -708,6 +739,7 @@ export async function main(argv: string[], d: Deps): Promise<number> {
           draft: !rest.includes("--ready"),
         });
         d.out(String(number));
+        await moveCorrections(d, number, ticket, body);
         await prEvent(d, number, { type: "pr.ticket", ticket, data: {} });
         await readForTelemetry(d, number);
         return 0;

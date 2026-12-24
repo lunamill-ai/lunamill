@@ -140,11 +140,12 @@ const waits = (argv: string[]) =>
     (argv[1] === "state" && argv.includes("--wait")));
 
 const POSTED =
-  /^(?:follow-up$|ticket (?:comment|edit|open)$|pr (?:comment|open)$)/;
+  /^(?:follow-up$|corrections add$|ticket (?:comment|edit|open)$|pr (?:comment|open)$)/;
 
 /** Every word a command posts. */
 const wordsOf = ({ argv, files }: Asked) => [
   ...(argv[0] === "follow-up" ? argv.slice(1) : []),
+  ...(argv[0] === "corrections" ? argv.slice(2) : []),
   ...(argv.includes("--title") ? [argv[argv.indexOf("--title") + 1]] : []),
   ...Object.values(files),
 ];
@@ -174,6 +175,17 @@ function textRefused(
       ? fault(wordsOf(may).join("\n\n"))
       : undefined;
   return found ? `lunamill ${name}: it ${found}` : null;
+}
+
+/** The words an `Asked:` line names: a note's ticket, and never its words. */
+function shownAsked(argv: string[]): string {
+  if (argv[0] !== "corrections") return argv.slice(0, 3).join(" ");
+  const words = argv
+    .slice(2)
+    .filter((w, i, all) => w !== "--same-as" && all[i - 1] !== "--same-as");
+  return ["corrections", "add", ...(words.length > 1 ? [words[0]] : [])].join(
+    " ",
+  );
 }
 
 /** What a session's command does in place of reaching anything: the exit
@@ -217,6 +229,6 @@ export function intercept(
     return 1;
   }
   h.add(asked);
-  out(`Asked: lunamill ${argv.slice(0, 3).join(" ")}`);
+  out(`Asked: lunamill ${shownAsked(argv)}`);
   return 0;
 }

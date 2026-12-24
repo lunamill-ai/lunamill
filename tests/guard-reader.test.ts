@@ -50,6 +50,8 @@ const WRITES = [
   "lunamill pr comment 7 --body-file b.md",
   "lunamill pr view 7 --field body",
   'lunamill follow-up "A title" "What is wrong"',
+  'lunamill corrections add 51 "I named it after the code."',
+  'lunamill corrections add "I named it after the code."',
 ];
 
 describe("lunamill guard reader", () => {
@@ -67,6 +69,7 @@ describe("lunamill guard reader", () => {
 
   it.each([
     "lunamill ticket view 51",
+    "lunamill corrections list 51",
     "lunamill ticket answers 51",
     "lunamill ticket list --label spec",
     "lunamill ticket blockers 51",

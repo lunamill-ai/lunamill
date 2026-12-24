@@ -128,6 +128,7 @@ import type { CostNote, Measured, Share } from "./lib/usage.mts";
 import { nextLines, nextTickets } from "./lib/next-tickets.mts";
 import { agentsFor, noted } from "./lib/work-agents.mts";
 import { boardConfigOf, checkFields, type BoardConfig } from "./board.mts";
+import type { Store } from "./corrections.mts";
 import { refuseBareTags, refuseOverride } from "./guard-ticket-text.mts";
 import { openTickets } from "./tickets/index.mts";
 import {
@@ -154,6 +155,8 @@ import * as say from "./lib/output.mts";
 export type Opened = { tickets: Tickets };
 
 export type Deps = {
+  /** The corrections the session keeps, in place of its file's. */
+  notes?: Store | null;
   /** The adapter the settings pick, for the repository and board named. */
   open: (
     settings: Settings,
@@ -1284,6 +1287,20 @@ function syncedIn(
   return homeOf(tickets, tickets.key(key), repository);
 }
 
+/** Moves the corrections the session keeps to the ticket it has just
+ * claimed or started refining. Never throws. */
+async function moveCorrections(issue: Key, d: Ctx): Promise<void> {
+  const { moveFromSession } = await import("./corrections.mts");
+  await moveFromSession(
+    { ticket: issue },
+    {
+      tickets: d.tickets,
+      ...(d.notes === undefined ? {} : { notes: d.notes }),
+    },
+    d.env,
+  );
+}
+
 /** Runs one command. `joined` gets the tickets `refining` started, given
  * several. */
 async function command(
@@ -1336,6 +1353,7 @@ async function command(
     if (command === "refining" && rest.length > 0) {
       if (rest.some((word) => word.startsWith("--"))) throw new Error(USAGE);
       joined.push(...(await refineSeveral([first, ...rest], identity(), d)));
+      if (joined.length === 1) await moveCorrections(joined[0]!, d);
       return joined.length > 0 ? 0 : 1;
     }
     const issue = d.tickets.key(first);
@@ -1351,6 +1369,7 @@ async function command(
       case "claim": {
         const claimed = await claim(issue, who, d);
         d.out(claimed);
+        if (claimed === "claimed") await moveCorrections(issue, d);
         await telemetry(d, issue, { to: "claimed", stage: "build" });
         return 0;
       }
@@ -1404,6 +1423,7 @@ async function command(
       case "refining":
         await markRefining(issue, who, d);
         await startClock(issue, d, "refine");
+        await moveCorrections(issue, d);
         await telemetry(d, issue, { to: "refining", stage: "refine" });
         break;
       case "waiting":

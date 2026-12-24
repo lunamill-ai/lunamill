@@ -27,6 +27,8 @@ import {
   supports,
   type Ticket,
 } from "../src/tickets/types.mts";
+import { recordOf } from "../src/tickets/record-comments.mts";
+import { sessionTotal, workState } from "../src/lib/work-status.mts";
 import { fakeGh } from "./fake-gh";
 import { memoryTickets } from "./memory-tickets";
 import recordedPages from "./fixtures/sync/repo-graphql.json";
@@ -1643,5 +1645,37 @@ describe("what went wrong with a call, in a few words", () => {
     ],
   ])("gives it from %s", (_, error, said) => {
     expect(answerOf(error)).toBe(said);
+  });
+});
+
+describe("the corrections comment in a ticket's record", () => {
+  const comment = {
+    id: "61",
+    author: "acme",
+    createdAt: "2026-12-24T00:00:00Z",
+    body: "**Corrections on this ticket**\n\n1. I left out the empty state.\n\n<!-- corrections: v1 -->\n<!-- agent -->",
+  };
+
+  it("is read back as an entry, with its text and marker", () => {
+    expect(recordOf([comment])).toEqual([
+      {
+        id: "61",
+        at: comment.createdAt,
+        author: "acme",
+        text: "**Corrections on this ticket**\n\n1. I left out the empty state.",
+        markers: ["<!-- corrections: v1 -->"],
+      },
+    ]);
+  });
+
+  it("changes neither the ticket's state nor its cost", () => {
+    const claim = {
+      ...comment,
+      id: "60",
+      body: "Building this.\n\n<!-- work-status: claim local s -->\n<!-- agent -->",
+    };
+    const [claimed, noted] = [recordOf([claim]), recordOf([claim, comment])];
+    expect(workState(noted)).toEqual(workState(claimed));
+    expect(sessionTotal(noted, "s")).toBe(sessionTotal(claimed, "s"));
   });
 });
