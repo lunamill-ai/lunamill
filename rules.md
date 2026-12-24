@@ -7,7 +7,8 @@ differ, `CLAUDE.md` wins.
 
 Tickets are read and written only through `lunamill ticket`,
 and a pull request's conversation comments and labels through
-`lunamill pr`, so the rules and skills hold whatever the ticket system.
+`lunamill pr`, with a follow-up and a correction through their own
+commands, so the rules and skills hold whatever the ticket system.
 
 A label is named here by its key under `tickets.labels` or
 `code-host.labels`, such as `spec` or `verdict-override`, and those
@@ -341,8 +342,8 @@ than three, list the three that matter most. Neither may link a ticket.
 A placeholder or tag name in issue or comment text, such as `<slug>` or
 `<code>`, goes in backticks: GitHub drops an unknown tag and renders a
 real one. `lunamill ticket edit`, `comment`, and `open`,
-`lunamill pr comment`, and `lunamill follow-up` refuse a body that has one
-bare, and name it. A hook refuses the same in text sent to GitHub directly,
+`lunamill pr comment`, `lunamill follow-up`, and `lunamill corrections add`
+refuse a body that has one bare, and name it. A hook refuses the same in text sent to GitHub directly,
 as the `lunamill guard ticket-text` command describes.
 
 ## Corrections
