@@ -174,8 +174,8 @@ that runs `lunamill` commands itself is cut short, and needs the mark most.
   fails. What the skill does after that, such as its report, isn't counted as
   the skill's. As a step of its own, it costs one more request to the model.
 - **Where the skill can stop early,** put it in front of the last command
-  before that stop. Where there is no command, write "Run `lunamill skill end
-deploy-preview`, then stop."
+  before that stop. Where there is no command, write
+  "Run `lunamill skill end deploy-preview`, then stop."
 - **Use the name you type as a slash command,** such as `deploy-preview` for
   `/deploy-preview`, and a plugin's as `plugin:skill`.
 
