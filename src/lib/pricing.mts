@@ -4,7 +4,7 @@
 // the hooks run it before npm ci.
 //
 // Prices per million tokens, from
-// https://platform.claude.com/docs/en/about-claude/pricing (read 2026-11-11).
+// https://platform.claude.com/docs/en/about-claude/pricing (read 2026-12-23).
 
 /** One request's tokens, by how they are billed. */
 export type Tokens = {
@@ -29,6 +29,13 @@ export const PRICES: Record<string, Rates | { short: Rates; long: Rates }> = {
     cacheRead: 0.2,
     output: 40,
   },
+  "claude-opus-5-6": {
+    input: 4,
+    cacheWrite5m: 5,
+    cacheWrite1h: 8,
+    cacheRead: 0.2,
+    output: 20,
+  },
   "claude-opus-5-5": {
     input: 4,
     cacheWrite5m: 5,
@@ -36,11 +43,25 @@ export const PRICES: Record<string, Rates | { short: Rates; long: Rates }> = {
     cacheRead: 0.2,
     output: 20,
   },
+  "claude-sonnet-5-6": {
+    input: 2,
+    cacheWrite5m: 2.5,
+    cacheWrite1h: 4,
+    cacheRead: 0.1,
+    output: 10,
+  },
   "claude-sonnet-5-5": {
     input: 2,
     cacheWrite5m: 2.5,
     cacheWrite1h: 4,
     cacheRead: 0.1,
+    output: 10,
+  },
+  "claude-sonnet-5": {
+    input: 2,
+    cacheWrite5m: 2.5,
+    cacheWrite1h: 4,
+    cacheRead: 0.2,
     output: 10,
   },
   "claude-haiku-5-5": {
