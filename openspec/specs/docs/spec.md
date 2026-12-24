@@ -404,12 +404,12 @@ Lunamill SHALL behave as this line says: The only pages that link Node's downloa
 
 ### Requirement: The platforms Lunamill runs on
 
-Lunamill SHALL behave as this line says: `docs/about/limitations.md` says Lunamill runs on macOS and Linux, and on Windows only through WSL, with a native Windows build marked _Planned_, and "What is built" in `docs/developing.md` has that row, _Planned_, and a row for the single file, working.
+Lunamill SHALL behave as this line says: `docs/about/limitations.md` says Lunamill runs on macOS and Linux, and on Windows only through WSL, and "What is built" in `docs/developing.md` has a row for the single file, working. Neither page says a native Windows build is planned.
 
 #### Scenario: The platforms Lunamill runs on
 
 - **WHEN** a reader opens `docs/about/limitations.md` or "What is built"
-- **THEN** `docs/about/limitations.md` says Lunamill runs on macOS and Linux, and on Windows only through WSL, with a native Windows build marked _Planned_, and "What is built" in `docs/developing.md` has that row, _Planned_, and a row for the single file, working.
+- **THEN** `docs/about/limitations.md` says Lunamill runs on macOS and Linux, and on Windows only through WSL, and "What is built" in `docs/developing.md` has a row for the single file, working. Neither page says a native Windows build is planned.
 
 ### Requirement: The refine page and several tickets
 
