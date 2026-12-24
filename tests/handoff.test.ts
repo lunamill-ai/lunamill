@@ -7,11 +7,12 @@ import {
   rmSync,
   statSync,
   writeFileSync,
+  truncateSync,
 } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openCodeHost } from "../src/code-host/index.mts";
 import {
   handed,
@@ -52,6 +53,7 @@ beforeEach(() => {
   writeFileSync(join(dir, "in/snapshot.json"), "[]");
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   delete process.env[HANDOFF];
   rmSync(dir, { recursive: true, force: true });
 });
@@ -270,6 +272,7 @@ describe("lunamill pr push and pull", () => {
     step: string,
     env: Record<string, string>,
     ran: string[][] = [],
+    after: (args: string[]) => void = () => {},
   ) => {
     const out: string[] = [];
     const code = await prMain([step], {
@@ -281,7 +284,10 @@ describe("lunamill pr push and pull", () => {
       readFile: () => "",
       git(args) {
         ran.push(args);
-        return ["push", "pull"].includes(args[0]) ? "" : git(work, ...args);
+        if (["push", "pull"].includes(args[0])) return "";
+        const said = git(work, ...args);
+        after(args);
+        return said;
       },
       remote: async () => "upstream",
       tickets: async () => ({ tickets: memoryTickets([]).tickets, own: true }),
@@ -318,14 +324,18 @@ describe("lunamill pr push and pull", () => {
     expect(existsSync(join(dir, "out/build.bundle"))).toBe(false);
   });
 
-  // Git packs 20 MB, which takes seconds beside the rest of the suite.
   it("hands nothing over when it is more than 20 MB", async () => {
-    writeFileSync(join(work, "big.bin"), randomBytes(20_100_000));
-    git(work, "add", "-A");
     commit();
-    expect((await asked("push", { [HANDOFF]: dir })).code).not.toBe(0);
-    expect(existsSync(join(dir, "out/build.bundle"))).toBe(false);
-  }, 30_000);
+    const bundle = join(dir, "out/build.bundle");
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    // Git would take seconds to pack that much, so the bundle is stretched.
+    const r = await asked("push", { [HANDOFF]: dir }, [], ([step]) => {
+      if (step === "bundle") truncateSync(bundle, 20_000_001);
+    });
+    expect(r.code).not.toBe(0);
+    expect(said.mock.calls.join()).toContain("larger than 20 MB");
+    expect(existsSync(bundle)).toBe(false);
+  });
 
   it("is told at once when a pull request's text would close another ticket once its comments are out", () => {
     const out: string[] = [];
