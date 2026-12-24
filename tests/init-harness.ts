@@ -601,6 +601,7 @@ export function init(setup: Setup) {
               named: "0.2.0",
               own: false,
               source: null,
+              running: "0.2.0",
               installed: null,
               newest: async () => "0.2.0",
             }),
