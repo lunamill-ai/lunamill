@@ -26,8 +26,8 @@ reviewing it. When a skill of your own ends too early on the timeline,
 - **Agent working time** is time an agent spent working. It leaves out the
   waits for you, for CI, and for a review.
 - **Cycle time** is how long a ticket took, waits included: from when its spec was
-  ready for you, or its build started, until the ticket was completed. A pull
-  request's runs from when it opened until it merged.
+  ready for you, or its build started, until the ticket was completed. For a
+  pull request, it is from when it opened until it merged.
 - **A completed ticket** is one your ticket system closed as completed. One
   closed as not planned isn't counted as completed, but what it cost is still
   in what you spent.

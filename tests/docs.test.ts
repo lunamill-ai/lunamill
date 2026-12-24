@@ -7,6 +7,8 @@ import {
   DATA_FIELDS,
   ENVELOPE_FIELDS,
   EVENT_TYPES,
+  type TelemetryEvent,
+  validateEvent,
 } from "@lunamill-ai/telemetry";
 import { load } from "js-yaml";
 import { describe, expect, it } from "vitest";
@@ -1822,23 +1824,17 @@ const inBackticks = (text: string) =>
   [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]!);
 
 /** Each event type `docs/usage/what-is-sent.md` names, with every name in
- * backticks beside it: a row of "Each event", which can point at "Skills and
- * agents", or a part of the sentence on what an older Lunamill sends. */
+ * backticks beside it: a row of "Each event", or a part of the sentence on
+ * what an older Lunamill sends. */
 function eventsNamed(page: string): Map<string, string[]> {
   const section = sectionOf(page, "## Each event");
-  const runs = rows(sectionOf(page, "## Skills and agents")).flatMap(
-    ([field]) => inBackticks(field!),
-  );
   const found = new Map<string, string[]>();
-  for (const [event, , holds] of rows(section)) {
-    const [type] = inBackticks(event!);
-    if (type === undefined) continue;
-    found.set(type, [
-      ...inBackticks(holds!),
-      ...(holds!.includes("the same tokens") ? TOKEN_FIELDS : []),
-      ...(holds!.includes("(#skills-and-agents)") ? runs : []),
-    ]);
-  }
+  for (const [event, , holds] of rows(section))
+    for (const type of inBackticks(event!))
+      found.set(type, [
+        ...inBackticks(holds!),
+        ...(holds!.includes("the same tokens") ? TOKEN_FIELDS : []),
+      ]);
   const older = /An older Lunamill also sends ([\s\S]*?)\.(\n|$)/.exec(section);
   for (const part of older?.[1]!.split(";") ?? []) {
     const [type, ...fields] = inBackticks(part);
@@ -1890,22 +1886,15 @@ describe("unsaid", () => {
 | --- | --- | --- |
 | \`stage.ended\` | A run ended | \`outcome\`, such as \`stopped\` |
 | \`session.usage\` | A total | the same tokens |
-| \`run.ended\` | It ended | [Skills and agents](#skills-and-agents) |
 
-An older Lunamill also sends \`stage.started\`; and \`ci.result\`, with
-\`passed\`.
-
-## Skills and agents
-
-| Field | What it holds |
-| --- | --- |
-| \`run\` | An ID |
+An older Lunamill also sends \`stage.started\`; \`session.active\`, with
+\`ms\`; and \`ci.result\`, with \`passed\`.
 `;
   const data = {
     "stage.ended": ["outcome"],
     "session.usage": TOKEN_FIELDS,
-    "run.ended": ["run"],
     "stage.started": [],
+    "session.active": ["ms"],
     "ci.result": ["passed"],
   };
 
@@ -1919,8 +1908,6 @@ An older Lunamill also sends \`stage.started\`; and \`ci.result\`, with
 
   it.each([
     ["in its row", "stage.ended", "ms"],
-    ["among the tokens", "session.usage", "turns"],
-    ["under Skills and agents", "run.ended", "ended"],
     ["in the sentence on an older Lunamill", "ci.result", "ms"],
   ])("finds a type's field left out %s", (_, type, field) => {
     const more = {
@@ -1939,6 +1926,14 @@ An older Lunamill also sends \`stage.started\`; and \`ci.result\`, with
     expect(unsaid(page, ["id"], { ...data, "ci.run": ["commit"] })).toEqual([
       "ci.run",
     ]);
+  });
+
+  it("finds a second type in a row that is not an event", () => {
+    const two = page.replace(
+      "| `stage.ended`",
+      "| `stage.ended`, `stage.lost`",
+    );
+    expect(unsaid(two, ["id"], data)).toEqual(["no such event: stage.lost"]);
   });
 
   it.each(["stage.ended", "ci.result"] as const)(
@@ -1972,6 +1967,16 @@ describe("the docs on usage reporting", () => {
           "_Early access: lunamill.ai is invite-only for now._",
       );
     expect(without).toEqual([]);
+  });
+
+  it("show an event as the schema takes it, with every field it can carry", () => {
+    const [, shown] = /^```json\n([\s\S]*?)^```/m.exec(
+      read("docs/usage/what-is-sent.md"),
+    )!;
+    const event = JSON.parse(shown!) as TelemetryEvent;
+    expect(validateEvent(event)).toEqual({ ok: true, event });
+    expect(Object.keys(event)).toEqual([...ENVELOPE_FIELDS, "data"]);
+    expect(Object.keys(event.data)).toEqual(DATA_FIELDS[event.type]);
   });
 
   it("name every field and event Lunamill can send, and no other event", () => {

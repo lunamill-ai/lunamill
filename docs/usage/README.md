@@ -33,6 +33,8 @@ to ask for one yet:
 ✗ lunamill.ai is not open to this account yet.
 ```
 
+[The commands' page](commands.md#lunamill-login) has what else it can print.
+
 To send the usage of builds in the cloud too, see
 [Usage from builds in the cloud](cloud-builds.md#turn-it-on).
 
@@ -45,10 +47,13 @@ Waiting to send: 0 events.
 Last sent: 2026-12-24T14:06:43.118Z.
 ```
 
-A first line that starts `On: sending` means you're set. `Last sent` appears
-once a session has sent something, which happens when it finishes refining or building a ticket, and when it
-ends. To see it now, end a session in a repository that uses Lunamill, then
-run this again. What that session cost is then on
+A first line that starts `On: sending` means you're set. An event is one fact to
+send, such as [a request to a model](what-is-sent.md). `Last sent` appears once a
+session has sent something, which happens when it finishes refining or building a
+ticket, and when it ends.
+
+To see it now, end a session in a repository that uses Lunamill, then run this
+again. What that session cost is then on
 [your dashboard](https://app.lunamill.ai).
 
 ## How it works
@@ -57,7 +62,7 @@ run this again. What that session cost is then on
 flowchart TD
   login(["You run lunamill login"]) --> session["A session works on your machine"]
   session -->|"Stage or session ends"| dash["Your dashboard shows it"]
-  init(["You turn it on for builds in the cloud"]) --> cloud["A run works in the cloud"]
+  init(["You run lunamill init for builds in the cloud"]) --> cloud["A run works in the cloud"]
   init --> report["The Report job reads your code host"]
   cloud -->|"Run ends"| dash
   report --> dash
@@ -99,7 +104,7 @@ with any events that were still waiting.
 
 Signed in or not, Lunamill keeps a small record of each session on your
 machine: its ID, where its transcript is, its repository, and when it
-started. Where the transcript is never leaves your machine.
+started. The transcript's place is never sent.
 
 ## When something goes wrong
 
@@ -119,5 +124,5 @@ Run `lunamill telemetry status`:
 ### It says On, but the last event was not recorded
 
 Lunamill couldn't write the event on your machine, and the rest of the line is
-the error. Check that the folder under [How it works](#how-it-works) can be
-written to and the disk has room. The next event that is recorded clears it.
+the error. Check that `~/.local/state/lunamill/telemetry` can be written to and the disk
+has room. The next event that is recorded clears it.

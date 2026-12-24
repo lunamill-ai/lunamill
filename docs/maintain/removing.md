@@ -49,9 +49,9 @@ It commits nothing: commit the changes on a branch and merge them. Then delete t
 policy by hand
 ([A public repository](../integrations/github.md#a-public-repository-1)).
 
-If builds in the cloud sent their [usage](../usage/cloud-builds.md), in
-early access, delete the secret `LUNAMILL_TELEMETRY_TOKEN` too, which
-`lunamill remove` doesn't name.
+If builds in the cloud sent their
+[usage](../usage/cloud-builds.md#turn-it-off), in early access, delete the
+secret `LUNAMILL_TELEMETRY_TOKEN` too, which `lunamill remove` doesn't name.
 
 Your review notes, the `attribution` setting, and any `package.json` setup
 added for a spec tool stay.

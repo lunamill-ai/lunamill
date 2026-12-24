@@ -39,8 +39,9 @@ are made. There is no preview before you sign in.
 
 ## Who gets it, and for how long
 
-- **It goes to lunamill.ai,** at `api.lunamill.ai`, and into the workspace of
-  the account that signed in.
+- **It goes to lunamill.ai,** at `api.lunamill.ai`, and into the
+  [workspace](cloud-builds.md#whose-dashboard-it-shows-on) of the account that
+  signed in, which is what that account sees on the dashboard.
 - **Only that account can open the workspace.** Nobody can be added to it yet.
   The people who run lunamill.ai can reach what is stored there.
 - **It is kept with no end date,** and there is no way to have it deleted yet.
@@ -99,8 +100,8 @@ and lunamill.ai drops it again when it arrives.
 | `session.request` | A session made one request to a model                                                   | `model`; the tokens, as `input`, `cacheWrite5m`, `cacheWrite1h`, `cacheRead`, and `output`; `usd`, their price; and `agent`, which is `null`, or the ID of the agent that made it |
 | `session.working` | An agent was busy, with no wait, from `start` to `at`                                   | `start`                                                                                                                                                                           |
 | `session.work`    | From `start` to `at`, what the session did was for this ticket, pull request, and stage | `start`                                                                                                                                                                           |
-| `run.started`     | A skill or an agent started                                                             | [Skills and agents](#skills-and-agents)                                                                                                                                           |
-| `run.ended`       | It ended                                                                                | [Skills and agents](#skills-and-agents)                                                                                                                                           |
+| `run.started`     | A skill or an agent started                                                             | `run`, `kind`, `name`, `source`, and `parent` ([Skills and agents](#skills-and-agents))                                                                                           |
+| `run.ended`       | It ended                                                                                | `run` and `ended` ([Skills and agents](#skills-and-agents))                                                                                                                       |
 | `stage.ended`     | A run in the cloud ended                                                                | `outcome`, which is `pr`, `stopped`, `nothing`, or `failed`, and `ms`, how long it took                                                                                           |
 | `session.usage`   | A run in the cloud used a model, sent as one total when its requests can't be read      | `model`, the same tokens and `usd`, `turns`, and `ms`                                                                                                                             |
 | `ticket.status`   | A ticket moved along, such as to Ready                                                  | `from` and `to`, each a [state](../reference/glossary.md#state)                                                                                                                   |
@@ -155,8 +156,8 @@ home folder.
 
 ## Marking where your skill ends
 
-Add `lunamill skill end` to the last command in your skill's `SKILL.md`, such
-as `.claude/skills/deploy-preview/SKILL.md`:
+Put `lunamill skill end` and the skill's name in front of the last command in
+its `SKILL.md`, such as `.claude/skills/deploy-preview/SKILL.md`:
 
 ```markdown
 ## 6. Deploy and report
@@ -165,14 +166,15 @@ Run `lunamill skill end deploy-preview && npm run deploy:preview`, then
 report what was deployed.
 ```
 
-Without it, a skill of yours counts as ended when the session runs its next
-`lunamill` command or starts another skill. A skill that runs neither needs
-no mark.
+Without it, a skill of yours counts as ended when the session next runs a
+`lunamill` command or starts another skill, or at the session's end. So a skill
+that runs `lunamill` commands itself is cut short, and needs the mark most.
 
-- **Put it on the last command.** The skill ends when it runs, so what comes after isn't counted as the skill's.
-  As a step of its own, it costs one more request to the model.
-- **Where the skill can stop early,** add it to the last command before that
-  stop. Where there is no command, write "Run `lunamill skill end
+- **Put it in front of the last command,** so it counts even when that command
+  fails. What the skill does after that, such as its report, isn't counted as
+  the skill's. As a step of its own, it costs one more request to the model.
+- **Where the skill can stop early,** put it in front of the last command
+  before that stop. Where there is no command, write "Run `lunamill skill end
 deploy-preview`, then stop."
 - **Use the name you type as a slash command,** such as `deploy-preview` for
   `/deploy-preview`, and a plugin's as `plugin:skill`.

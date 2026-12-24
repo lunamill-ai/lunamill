@@ -17,8 +17,8 @@ repository is:
   organization that is already set up
   ([Set an organization up once](../get-started/organization.md#set-an-organization-up-once)).
 - **On your personal account:** run `lunamill init` in each repository, also
-  one that is already set up. It asks only where the review or
-  [builds in the cloud](../cloud/cloud-builds.md) are on.
+  one that is already set up. It asks about usage only in a repository with the
+  automated review or [builds in the cloud](../cloud/cloud-builds.md) on.
 
 Either asks this:
 
@@ -54,10 +54,10 @@ without what their build cost.
 | Review                                                                      | The same, without the pull request's history                                                |
 | A run your [dependency bot](../reference/glossary.md#dependency-bot) starts | Nothing: your code host gives it no secret                                                  |
 
-Two jobs hold the key: [Publish](../reference/glossary.md#publish), the last of
-each run, and [Report](#the-report-job), below. Neither has an AI in it, and
-the job that does never sees the key
-([What each job holds](../security/cloud-runs.md#what-each-job-holds)).
+Two jobs hold the key: [Publish](../reference/glossary.md#publish), the last
+of each run, and [Report](#the-report-job), below. Neither runs an AI, and the
+job that runs one never sees the key ([What each job
+holds](../security/cloud-runs.md#what-each-job-holds)).
 
 A run that can't send still passes, and says so in its log. The next
 morning's Report job sends what it kept:
@@ -106,10 +106,15 @@ to run.
 ## Turn it off
 
 Revoke its key on [the Machines page](dashboard.md#keys), which stops it at
-once. Then delete the secret, from the organization or from the repository:
+once. Then delete the secret. In an organization:
 
 ```bash
 gh secret delete LUNAMILL_TELEMETRY_TOKEN --org acme
+```
+
+On your personal account, in each repository:
+
+```bash
 gh secret delete LUNAMILL_TELEMETRY_TOKEN --repo your-name/your-repo
 ```
 
