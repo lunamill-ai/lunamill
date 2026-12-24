@@ -545,6 +545,10 @@ describe("a correction a session asked for", () => {
     expect(w.out.join("\n")).toContain(
       "Refused: lunamill corrections add 13: 13 is not this run's",
     );
+    expect(await notes(w)).toBeUndefined();
+    expect(
+      w.tickets.comments(13).some((c) => c.body.includes("corrections: v1")),
+    ).toBe(false);
   });
 });
 

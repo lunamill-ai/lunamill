@@ -1257,7 +1257,6 @@ describe("what the skills run in place of the code host's and the runner's own t
         "✓ Moved 1 note to #9, as 1",
         "✓ Moved 1 note to pull request #8, as 1",
       ]);
-      vi.restoreAllMocks();
     });
 
     it("opens it ready with --ready, into the branch --base names", async () => {

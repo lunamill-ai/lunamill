@@ -321,18 +321,24 @@ describe("the corrections a session keeps", () => {
     expect(notes.notes.kept).toHaveLength(2);
   });
 
-  it("say they stay when the ticket can't be written, and the command does its work", async () => {
-    const { d, out } = deps();
+  it("say they stay when the ticket can't be written, and the claim does its work", async () => {
+    const { d, out, memory } = deps();
     const notes = kept();
-    d.notes = {
-      ...notes,
-      read: () => {
-        throw new Error("unreadable");
-      },
+    d.notes = notes;
+    const err = stderr();
+    const real = memory.tickets.record.add;
+    memory.tickets.record.add = async (key, entry) => {
+      if (entry.markers.includes("<!-- corrections: v1 -->"))
+        throw new Error("GitHub is down.");
+      return real.call(memory.tickets.record, key, entry);
     };
-    stderr();
+
     expect(await main(["claim", "7"], d)).toBe(0);
     expect(out).toEqual(["claimed"]);
+    expect(err).toEqual([
+      "? 2 notes stay on this machine: couldn't add them to #7 (GitHub is down)",
+    ]);
+    expect(notes.notes.kept).toHaveLength(2);
   });
 });
 
