@@ -51,13 +51,13 @@ Three parties keep a record. Every fact telemetry needs is in one of them.
 
 ### GitHub holds what happened to the ticket and the pull request
 
-| Fact                                                   | Where it is recorded                       | Kept                    | Sent today                                                                           | Read by the app today |
-| ------------------------------------------------------ | ------------------------------------------ | ----------------------- | ------------------------------------------------------------------------------------ | --------------------- |
-| A ticket closed or reopened                            | The issue                                  | No stated limit         | `ticket.state`, by a job that re-reads 180 days                                      | Yes                   |
-| A pull request opened, ready, draft, merged, or closed | The pull request and its timeline          | No stated limit         | `pr.state`, read from the timeline by the Report job and by a session's commands     | Not yet (#175)        |
-| Checks and statuses, with their times                  | Check runs, workflow runs, commit statuses | 90 days by default (A7) | `ci.run`, one per workflow run's attempt, read with the pull request                 | Not yet (#175)        |
-| A card's moves on the board                            | The issue's timeline, in GraphQL only      | No stated limit         | `ticket.status` `ready`, read by the board sync's job and by `lunamill ticket ready` | Not yet (#175)        |
-| Reviews                                                | The pull request's reviews                 | No stated limit         | Not sent                                                                             | No                    |
+| Fact                                                   | Where it is recorded                       | Kept                    | Sent today                                                                                                                                                                                                                                                           | Read by the app today |
+| ------------------------------------------------------ | ------------------------------------------ | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| A ticket closed or reopened                            | The issue                                  | No stated limit         | `ticket.state`, by a job that re-reads 180 days                                                                                                                                                                                                                      | Yes                   |
+| A pull request opened, ready, draft, merged, or closed | The pull request and its timeline          | No stated limit         | `pr.state`, read from the timeline by the Report job and by a session's commands                                                                                                                                                                                     | Yes                   |
+| Checks and statuses, with their times                  | Check runs, workflow runs, commit statuses | 90 days by default (A7) | `ci.run`, one per workflow run's attempt, read with the pull request, the runs on commits a force push replaced among them (A19). Check runs and statuses are not sent: no wait is read from one, and a status's earlier states take a request for each commit (A21) | Yes                   |
+| A card's moves on the board                            | The issue's timeline, in GraphQL only      | No stated limit         | `ticket.status` `ready`, read by the board sync's job and by `lunamill ticket ready`                                                                                                                                                                                 | Yes                   |
+| Reviews                                                | The pull request's reviews                 | No stated limit         | Not sent                                                                                                                                                                                                                                                             | No                    |
 
 ## 3. The constraints
 
@@ -269,6 +269,20 @@ Three parties keep a record. Every fact telemetry needs is in one of them.
   one day at a time (**live**, 2026-12-02).
 - **A18. A job with read access to workflow runs can read a file another
   run kept,** for 90 days by default (**live**, 2026-12-02).
+- **A19. A force push takes a commit out of a pull request's list of
+  commits,** and GitHub still lists the workflow runs on it under the
+  branch, each with an empty list of pull requests (**live**, 2026-12-24,
+  on #222). So a run is matched by its branch and the time the pull
+  request was open, and by its commit (A14) where that does not match
+  (**code**, `src/telemetry/pulls.mts`).
+- **A20. On a draft, Lunamill's own `Review verdict` and `Approval
+policies` statuses stay pending,** so "every status passed" never holds
+  for one (**live**, 2026-12-24, on #224 and #203).
+- **A21. GitHub's GraphQL API gives a status's newest state alone.** Its
+  earlier states are in the REST API, one commit to a request (**live**,
+  2026-12-24).
+- **A22. A pull request that merges itself merges soon after CI passes:**
+  8 and 60 seconds after, on two pull requests (**live**, 2026-12-24).
 
 ### GitHub Apps and webhooks
 
@@ -438,14 +452,14 @@ Which runs carry the re-read was the choice. Under R2 to R4 that changes
 how soon a fact shows, never whether it is right: a fact read late is
 sent with the time it happened.
 
-| How soon the dashboard shows it         | With a session there                                                                                                          | 1. In the runs a pull request already starts, and the 07:00 run                               | 2. The same, and the 01:00, 13:00, and 19:00 runs    |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| A pull request merged or closed         | At once, from `lunamill pr watch`                                                                                             | About a minute after (A9)                                                                     | The same                                             |
-| Opened, marked ready, or made a draft   | Opened and marked ready at once, from `lunamill pr open` and `lunamill pr ready`. No command sends made a draft               | About a minute after, if the job is as quick as it is for a close (A9)                        | The same                                             |
-| CI's result, and how long it took       | On a machine, at once, from `lunamill pr wait-checks`. A cloud build's Publish does not send it today: branch `175` adds that | At the pull request's next event, for most its merge. With none, at the next 07:00 UTC run    | At the next of four runs a day                       |
-| A card moved to Ready by hand           | `lunamill ticket ready` sends its own move at once                                                                            | At the next event of any pull request in the repository. With none, at the next 07:00 UTC run | At the next of four runs a day                       |
-| That a pull request waits on its owner  | As the fact that starts the wait: a draft left for them, or CI passed                                                         | As the fact that starts the wait, in the rows above                                           | The same                                             |
-| What it adds in a customer's repository | Nothing                                                                                                                       | One more job in runs that start today. No new run, trigger, or schedule                       | That job in three more runs a day, which start today |
+| How soon the dashboard shows it         | With a session there                                                                                                                    | 1. In the runs a pull request already starts, and the 07:00 run                               | 2. The same, and the 01:00, 13:00, and 19:00 runs    |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| A pull request merged or closed         | At once, from `lunamill pr watch`                                                                                                       | About a minute after (A9)                                                                     | The same                                             |
+| Opened, marked ready, or made a draft   | Opened and marked ready at once, from `lunamill pr open` and `lunamill pr ready`. No command sends made a draft                         | About a minute after, if the job is as quick as it is for a close (A9)                        | The same                                             |
+| CI's result, and how long it took       | On a machine, at once, from `lunamill pr wait-checks`. A cloud build's Publish does not send it today: branch `175` adds that           | At the pull request's next event, for most its merge. With none, at the next 07:00 UTC run    | At the next of four runs a day                       |
+| A card moved to Ready by hand           | `lunamill ticket ready` sends its own move at once                                                                                      | At the next event of any pull request in the repository. With none, at the next 07:00 UTC run | At the next of four runs a day                       |
+| That a pull request waits on its owner  | Worked out by the app, as soon as the facts it reads have arrived: the pull request's states, its CI runs, and its agents' working time | The same, from the rows above                                                                 | The same                                             |
+| What it adds in a customer's repository | Nothing                                                                                                                                 | One more job in runs that start today. No new run, trigger, or schedule                       | That job in three more runs a day, which start today |
 
 What each command sends today is in `src/pr.mts`, `src/pr-watch.mts`,
 and `src/ticket.mts` (**code**).
@@ -558,6 +572,11 @@ Not checked:
   does not last (S10). It adds the `SessionEnd` hook, the sweep, and the
   daily check of D2. lunamill.ai's half of the ticket reads the five new
   types (R8, L3).
+- **#181** sends no new event. lunamill.ai works out how long a pull
+  request waited on its owner from what #175 and #171 send, and Lunamill
+  now also sends the CI runs on commits a force push replaced (A19). One
+  recorded pull request, #222 in `fixtures/pull-requests.json`, tests both
+  halves (R8). lunamill.ai#47 reads the waits.
 - **#153**, the setting that turns telemetry off, stands apart from every
   decision here.
 - **lunamill.ai#45, #46, and #47** each wait on facts section 2 shows as

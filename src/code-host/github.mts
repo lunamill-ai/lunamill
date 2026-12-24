@@ -503,6 +503,7 @@ const HISTORY_FIELDS = `
   updatedAt
   isDraft
   headRefName
+  headRepository { nameWithOwner }
   ${historyPages(false)}`;
 
 export const PULL_HISTORY_QUERY = `
@@ -554,6 +555,7 @@ type GraphHistory = GraphHistoryPages & {
   updatedAt: string;
   isDraft: boolean;
   headRefName: string;
+  headRepository?: { nameWithOwner: string } | null;
 };
 
 type RestRun = {
@@ -561,6 +563,8 @@ type RestRun = {
   run_attempt?: number;
   workflow_id: number;
   event: string;
+  head_branch?: string | null;
+  head_repository?: { full_name: string } | null;
   head_sha: string;
   status: string;
   conclusion: string | null;
@@ -574,9 +578,12 @@ const runOf = (r: RestRun): WorkflowRun => ({
   attempt: r.run_attempt ?? 1,
   workflow: r.workflow_id,
   event: r.event,
+  branch: r.head_branch ?? null,
+  headRepository: r.head_repository?.full_name ?? null,
   sha: r.head_sha,
   status: r.status,
   conclusion: r.conclusion,
+  createdAt: r.created_at ?? r.run_started_at ?? r.updated_at,
   startedAt: r.run_started_at ?? r.created_at ?? r.updated_at,
   updatedAt: r.updated_at,
 });
@@ -629,6 +636,7 @@ export function githubCodeHost(o: {
       createdAt: g.createdAt,
       isDraft: g.isDraft,
       branch: g.headRefName,
+      headRepository: g.headRepository?.nameWithOwner ?? null,
       commits: commits.map((x) => x.commit.oid),
       timeline: entries.flatMap((e) => {
         const kind =

@@ -822,5 +822,701 @@
         }
       }
     ]
+  },
+  {
+    "repo": "lunamill-ai/lunamill",
+    "pr": 222,
+    "answers": {
+      "pullHistory": {
+        "data": {
+          "repository": {
+            "pullRequest": {
+              "number": 222,
+              "createdAt": "2026-12-24T01:08:40Z",
+              "updatedAt": "2026-12-24T03:20:55Z",
+              "isDraft": false,
+              "headRefName": "219",
+              "commits": {
+                "nodes": [
+                  {
+                    "commit": {
+                      "oid": "a1693a813f4e6518548d3ee6e9c9def5c03ac34f"
+                    }
+                  },
+                  {
+                    "commit": {
+                      "oid": "6381686d569b499aa5ba10a0a53f895433ade5f0"
+                    }
+                  },
+                  {
+                    "commit": {
+                      "oid": "eb795200b01768f86260c9db45a58fa26d6ac1b8"
+                    }
+                  },
+                  {
+                    "commit": {
+                      "oid": "770fefdab88a66549510d86c482e30a8a530c6d6"
+                    }
+                  },
+                  {
+                    "commit": {
+                      "oid": "e2638bfeb5a9196fd1695f8fdc1dcc7ea9581544"
+                    }
+                  },
+                  {
+                    "commit": {
+                      "oid": "b1fa136da48f589881fe19349d1e3bdf33d882c1"
+                    }
+                  },
+                  {
+                    "commit": {
+                      "oid": "ebaeac49cdf01183461082025b7c8a3d2aa2f630"
+                    }
+                  },
+                  {
+                    "commit": {
+                      "oid": "4a4cd110f0878e96f7544c6d6ac8d140f1220297"
+                    }
+                  },
+                  {
+                    "commit": {
+                      "oid": "8dfd1ab60ea2ee87db20ad4bea777bd23dc5640f"
+                    }
+                  }
+                ],
+                "pageInfo": {
+                  "hasNextPage": false,
+                  "endCursor": "OQ"
+                }
+              },
+              "timelineItems": {
+                "nodes": [
+                  {
+                    "__typename": "ReadyForReviewEvent",
+                    "createdAt": "2026-12-24T01:12:42Z"
+                  },
+                  {
+                    "__typename": "MergedEvent",
+                    "createdAt": "2026-12-24T03:20:52Z"
+                  },
+                  {
+                    "__typename": "ClosedEvent",
+                    "createdAt": "2026-12-24T03:20:52Z"
+                  }
+                ],
+                "pageInfo": {
+                  "hasNextPage": false,
+                  "endCursor": "Y3Vyc29yOnYyOpPPAAABoqYQ2iABqzQwNTIyMDg5MTI2"
+                }
+              },
+              "headRepository": {
+                "nameWithOwner": "lunamill-ai/lunamill"
+              }
+            }
+          }
+        }
+      },
+      "workflowRuns": {
+        "total_count": 16,
+        "workflow_runs": [
+          {
+            "id": 51499543113,
+            "name": "#222 at 8dfd1ab60ea2ee87db20ad4bea777bd23dc5640f",
+            "run_attempt": 1,
+            "workflow_id": 434066399,
+            "event": "pull_request_target",
+            "head_branch": "219",
+            "head_sha": "8dfd1ab60ea2ee87db20ad4bea777bd23dc5640f",
+            "status": "completed",
+            "conclusion": "success",
+            "run_started_at": "2026-12-24T03:20:55Z",
+            "created_at": "2026-12-24T03:20:55Z",
+            "updated_at": "2026-12-24T03:21:55Z",
+            "head_repository": {
+              "full_name": "lunamill-ai/lunamill"
+            }
+          },
+          {
+            "id": 51497704771,
+            "name": "#222 at 8dfd1ab60ea2ee87db20ad4bea777bd23dc5640f",
+            "run_attempt": 1,
+            "workflow_id": 434066399,
+            "event": "pull_request_target",
+            "head_branch": "219",
+            "head_sha": "8dfd1ab60ea2ee87db20ad4bea777bd23dc5640f",
+            "status": "completed",
+            "conclusion": "skipped",
+            "run_started_at": "2026-12-24T03:08:41Z",
+            "created_at": "2026-12-24T03:08:41Z",
+            "updated_at": "2026-12-24T03:08:50Z",
+            "head_repository": {
+              "full_name": "lunamill-ai/lunamill"
+            }
+          },
+          {
+            "id": 51495463508,
+            "name": "#222 at 8dfd1ab60ea2ee87db20ad4bea777bd23dc5640f",
+            "run_attempt": 1,
+            "workflow_id": 434066399,
+            "event": "pull_request_target",
+            "head_branch": "219",
+            "head_sha": "8dfd1ab60ea2ee87db20ad4bea777bd23dc5640f",
+            "status": "completed",
+            "conclusion": "skipped",
+            "run_started_at": "2026-12-24T02:53:33Z",
+            "created_at": "2026-12-24T02:53:33Z",
+            "updated_at": "2026-12-24T02:53:41Z",
+            "head_repository": {
+              "full_name": "lunamill-ai/lunamill"
+            }
+          },
+          {
+            "id": 51493206733,
+            "name": "#222 at 8dfd1ab60ea2ee87db20ad4bea777bd23dc5640f",
+            "run_attempt": 1,
+            "workflow_id": 434066399,
+            "event": "pull_request_target",
+            "head_branch": "219",
+            "head_sha": "8dfd1ab60ea2ee87db20ad4bea777bd23dc5640f",
+            "status": "completed",
+            "conclusion": "skipped",
+            "run_started_at": "2026-12-24T02:38:09Z",
+            "created_at": "2026-12-24T02:38:09Z",
+            "updated_at": "2026-12-24T02:38:20Z",
+            "head_repository": {
+              "full_name": "lunamill-ai/lunamill"
+            }
+          },
+          {
+            "id": 51492484652,
+            "name": "Lunamill review",
+            "run_attempt": 1,
+            "workflow_id": 434057549,
+            "event": "pull_request",
+            "head_branch": "219",
+            "head_sha": "8dfd1ab60ea2ee87db20ad4bea777bd23dc5640f",
+            "status": "completed",
+            "conclusion": "success",
+            "run_started_at": "2026-12-24T02:33:23Z",
+            "created_at": "2026-12-24T02:33:23Z",
+            "updated_at": "2026-12-24T02:34:07Z",
+            "head_repository": {
+              "full_name": "lunamill-ai/lunamill"
+            }
+          },
+          {
+            "id": 51492484561,
+            "name": "CI",
+            "run_attempt": 1,
+            "workflow_id": 419745781,
+            "event": "pull_request",
+            "head_branch": "219",
+            "head_sha": "8dfd1ab60ea2ee87db20ad4bea777bd23dc5640f",
+            "status": "completed",
+            "conclusion": "success",
+            "run_started_at": "2026-12-24T02:33:23Z",
+            "created_at": "2026-12-24T02:33:23Z",
+            "updated_at": "2026-12-24T02:37:41Z",
+            "head_repository": {
+              "full_name": "lunamill-ai/lunamill"
+            }
+          },
+          {
+            "id": 51492480651,
+            "name": "#222 at 8dfd1ab60ea2ee87db20ad4bea777bd23dc5640f",
+            "run_attempt": 1,
+            "workflow_id": 434066399,
+            "event": "pull_request_target",
+            "head_branch": "219",
+            "head_sha": "8dfd1ab60ea2ee87db20ad4bea777bd23dc5640f",
+            "status": "completed",
+            "conclusion": "success",
+            "run_started_at": "2026-12-24T02:33:21Z",
+            "created_at": "2026-12-24T02:33:21Z",
+            "updated_at": "2026-12-24T02:37:21Z",
+            "head_repository": {
+              "full_name": "lunamill-ai/lunamill"
+            }
+          },
+          {
+            "id": 51482462476,
+            "name": "Lunamill",
+            "run_attempt": 1,
+            "workflow_id": 434066399,
+            "event": "pull_request_review",
+            "head_branch": "219",
+            "head_sha": "a8981f4ee5694eda6ef3d640d3a07d2feac8d85d",
+            "status": "completed",
+            "conclusion": "success",
+            "run_started_at": "2026-12-24T01:26:57Z",
+            "created_at": "2026-12-24T01:26:57Z",
+            "updated_at": "2026-12-24T01:27:20Z",
+            "head_repository": {
+              "full_name": "lunamill-ai/lunamill"
+            }
+          },
+          {
+            "id": 51482459773,
+            "name": "Lunamill review",
+            "run_attempt": 1,
+            "workflow_id": 434057549,
+            "event": "pull_request",
+            "head_branch": "219",
+            "head_sha": "a8981f4ee5694eda6ef3d640d3a07d2feac8d85d",
+            "status": "completed",
+            "conclusion": "success",
+            "run_started_at": "2026-12-24T01:26:56Z",
+            "created_at": "2026-12-24T01:26:56Z",
+            "updated_at": "2026-12-24T01:27:42Z",
+            "head_repository": {
+              "full_name": "lunamill-ai/lunamill"
+            }
+          },
+          {
+            "id": 51482459827,
+            "name": "CI",
+            "run_attempt": 1,
+            "workflow_id": 419745781,
+            "event": "pull_request",
+            "head_branch": "219",
+            "head_sha": "a8981f4ee5694eda6ef3d640d3a07d2feac8d85d",
+            "status": "completed",
+            "conclusion": "success",
+            "run_started_at": "2026-12-24T01:26:56Z",
+            "created_at": "2026-12-24T01:26:56Z",
+            "updated_at": "2026-12-24T01:30:35Z",
+            "head_repository": {
+              "full_name": "lunamill-ai/lunamill"
+            }
+          },
+          {
+            "id": 51482456820,
+            "name": "#222 at a8981f4ee5694eda6ef3d640d3a07d2feac8d85d",
+            "run_attempt": 1,
+            "workflow_id": 434066399,
+            "event": "pull_request_target",
+            "head_branch": "219",
+            "head_sha": "a8981f4ee5694eda6ef3d640d3a07d2feac8d85d",
+            "status": "completed",
+            "conclusion": "success",
+            "run_started_at": "2026-12-24T01:26:55Z",
+            "created_at": "2026-12-24T01:26:55Z",
+            "updated_at": "2026-12-24T01:29:52Z",
+            "head_repository": {
+              "full_name": "lunamill-ai/lunamill"
+            }
+          },
+          {
+            "id": 51480243671,
+            "name": "#222 at 5c162f57d52ed4257f293f1c41ab315d949e79ea",
+            "run_attempt": 1,
+            "workflow_id": 434066399,
+            "event": "pull_request_target",
+            "head_branch": "219",
+            "head_sha": "5c162f57d52ed4257f293f1c41ab315d949e79ea",
+            "status": "completed",
+            "conclusion": "success",
+            "run_started_at": "2026-12-24T01:12:46Z",
+            "created_at": "2026-12-24T01:12:46Z",
+            "updated_at": "2026-12-24T01:17:13Z",
+            "head_repository": {
+              "full_name": "lunamill-ai/lunamill"
+            }
+          },
+          {
+            "id": 51480242198,
+            "name": "Lunamill review",
+            "run_attempt": 1,
+            "workflow_id": 434057549,
+            "event": "pull_request",
+            "head_branch": "219",
+            "head_sha": "5c162f57d52ed4257f293f1c41ab315d949e79ea",
+            "status": "completed",
+            "conclusion": "success",
+            "run_started_at": "2026-12-24T01:12:45Z",
+            "created_at": "2026-12-24T01:12:45Z",
+            "updated_at": "2026-12-24T01:13:11Z",
+            "head_repository": {
+              "full_name": "lunamill-ai/lunamill"
+            }
+          },
+          {
+            "id": 51479606387,
+            "name": "Lunamill review",
+            "run_attempt": 1,
+            "workflow_id": 434057549,
+            "event": "pull_request",
+            "head_branch": "219",
+            "head_sha": "5c162f57d52ed4257f293f1c41ab315d949e79ea",
+            "status": "completed",
+            "conclusion": "success",
+            "run_started_at": "2026-12-24T01:08:43Z",
+            "created_at": "2026-12-24T01:08:43Z",
+            "updated_at": "2026-12-24T01:09:25Z",
+            "head_repository": {
+              "full_name": "lunamill-ai/lunamill"
+            }
+          },
+          {
+            "id": 51479606246,
+            "name": "CI",
+            "run_attempt": 1,
+            "workflow_id": 419745781,
+            "event": "pull_request",
+            "head_branch": "219",
+            "head_sha": "5c162f57d52ed4257f293f1c41ab315d949e79ea",
+            "status": "completed",
+            "conclusion": "success",
+            "run_started_at": "2026-12-24T01:08:43Z",
+            "created_at": "2026-12-24T01:08:43Z",
+            "updated_at": "2026-12-24T01:12:36Z",
+            "head_repository": {
+              "full_name": "lunamill-ai/lunamill"
+            }
+          },
+          {
+            "id": 51479606608,
+            "name": "#222 at 5c162f57d52ed4257f293f1c41ab315d949e79ea",
+            "run_attempt": 1,
+            "workflow_id": 434066399,
+            "event": "pull_request_target",
+            "head_branch": "219",
+            "head_sha": "5c162f57d52ed4257f293f1c41ab315d949e79ea",
+            "status": "completed",
+            "conclusion": "success",
+            "run_started_at": "2026-12-24T01:08:43Z",
+            "created_at": "2026-12-24T01:08:43Z",
+            "updated_at": "2026-12-24T01:09:52Z",
+            "head_repository": {
+              "full_name": "lunamill-ai/lunamill"
+            }
+          }
+        ]
+      },
+      "attempts": {}
+    },
+    "events": [
+      {
+        "repo": "lunamill-ai/lunamill",
+        "pr": 222,
+        "ticket": null,
+        "stage": null,
+        "session": null,
+        "id": "5e11d72e-25fa-549d-9969-413f0066b676",
+        "at": "2026-12-24T01:08:40.000Z",
+        "type": "pr.state",
+        "data": {
+          "state": "opened",
+          "draft": true
+        }
+      },
+      {
+        "repo": "lunamill-ai/lunamill",
+        "pr": 222,
+        "ticket": null,
+        "stage": null,
+        "session": null,
+        "id": "7327f982-48c6-5297-8da2-7941c496fc94",
+        "at": "2026-12-24T01:12:42.000Z",
+        "type": "pr.state",
+        "data": {
+          "state": "ready"
+        }
+      },
+      {
+        "repo": "lunamill-ai/lunamill",
+        "pr": 222,
+        "ticket": null,
+        "stage": null,
+        "session": null,
+        "id": "ed76cef3-23a3-5ccd-ba23-57d2654597da",
+        "at": "2026-12-24T03:20:52.000Z",
+        "type": "pr.state",
+        "data": {
+          "state": "merged"
+        }
+      },
+      {
+        "repo": "lunamill-ai/lunamill",
+        "pr": 222,
+        "ticket": null,
+        "stage": null,
+        "session": null,
+        "id": "2521705f-d464-5892-a83f-2f599afcbbf1",
+        "at": "2026-12-24T02:34:07.000Z",
+        "type": "ci.run",
+        "data": {
+          "commit": "8dfd1ab60ea2ee87db20ad4bea777bd23dc5640f",
+          "workflow": "434057549",
+          "start": "2026-12-24T02:33:23.000Z",
+          "result": "passed"
+        }
+      },
+      {
+        "repo": "lunamill-ai/lunamill",
+        "pr": 222,
+        "ticket": null,
+        "stage": null,
+        "session": null,
+        "id": "144952d7-92d8-5372-9c4a-c3d167c71b58",
+        "at": "2026-12-24T02:37:41.000Z",
+        "type": "ci.run",
+        "data": {
+          "commit": "8dfd1ab60ea2ee87db20ad4bea777bd23dc5640f",
+          "workflow": "419745781",
+          "start": "2026-12-24T02:33:23.000Z",
+          "result": "passed"
+        }
+      },
+      {
+        "repo": "lunamill-ai/lunamill",
+        "pr": 222,
+        "ticket": null,
+        "stage": null,
+        "session": null,
+        "id": "9f090b03-25a4-518d-acab-9c60ce7d01f8",
+        "at": "2026-12-24T01:27:42.000Z",
+        "type": "ci.run",
+        "data": {
+          "commit": "a8981f4ee5694eda6ef3d640d3a07d2feac8d85d",
+          "workflow": "434057549",
+          "start": "2026-12-24T01:26:56.000Z",
+          "result": "passed"
+        }
+      },
+      {
+        "repo": "lunamill-ai/lunamill",
+        "pr": 222,
+        "ticket": null,
+        "stage": null,
+        "session": null,
+        "id": "c86d7288-a1e1-5b34-af41-cae21c1fcc3b",
+        "at": "2026-12-24T01:30:35.000Z",
+        "type": "ci.run",
+        "data": {
+          "commit": "a8981f4ee5694eda6ef3d640d3a07d2feac8d85d",
+          "workflow": "419745781",
+          "start": "2026-12-24T01:26:56.000Z",
+          "result": "passed"
+        }
+      },
+      {
+        "repo": "lunamill-ai/lunamill",
+        "pr": 222,
+        "ticket": null,
+        "stage": null,
+        "session": null,
+        "id": "1fb0ce85-8738-506c-893b-95190becef53",
+        "at": "2026-12-24T01:13:11.000Z",
+        "type": "ci.run",
+        "data": {
+          "commit": "5c162f57d52ed4257f293f1c41ab315d949e79ea",
+          "workflow": "434057549",
+          "start": "2026-12-24T01:12:45.000Z",
+          "result": "passed"
+        }
+      },
+      {
+        "repo": "lunamill-ai/lunamill",
+        "pr": 222,
+        "ticket": null,
+        "stage": null,
+        "session": null,
+        "id": "c47e05fa-8fb6-5e3c-8ebf-1664cbd4fedf",
+        "at": "2026-12-24T01:09:25.000Z",
+        "type": "ci.run",
+        "data": {
+          "commit": "5c162f57d52ed4257f293f1c41ab315d949e79ea",
+          "workflow": "434057549",
+          "start": "2026-12-24T01:08:43.000Z",
+          "result": "passed"
+        }
+      },
+      {
+        "repo": "lunamill-ai/lunamill",
+        "pr": 222,
+        "ticket": null,
+        "stage": null,
+        "session": null,
+        "id": "13b30e42-8375-504f-8e21-42319d62cbb4",
+        "at": "2026-12-24T01:12:36.000Z",
+        "type": "ci.run",
+        "data": {
+          "commit": "5c162f57d52ed4257f293f1c41ab315d949e79ea",
+          "workflow": "419745781",
+          "start": "2026-12-24T01:08:43.000Z",
+          "result": "passed"
+        }
+      }
+    ],
+    "session": [
+      {
+        "repo": "lunamill-ai/lunamill",
+        "pr": null,
+        "ticket": null,
+        "stage": null,
+        "session": "47711d58-698f-4511-93b0-bbbfea63c1e9",
+        "id": "057f0385-9ea9-58ed-8bea-2282cc3924de",
+        "at": "2026-12-24T01:08:09.263Z",
+        "type": "session.working",
+        "data": {
+          "start": "2026-12-24T00:27:51.095Z"
+        }
+      },
+      {
+        "repo": "lunamill-ai/lunamill",
+        "pr": 222,
+        "ticket": null,
+        "stage": "build",
+        "session": "47711d58-698f-4511-93b0-bbbfea63c1e9",
+        "id": "f6155d6e-e869-57f2-8017-1df27761f22e",
+        "at": "2026-12-24T01:08:09.263Z",
+        "type": "session.work",
+        "data": {
+          "start": "2026-12-24T00:27:51.095Z"
+        }
+      },
+      {
+        "repo": "lunamill-ai/lunamill",
+        "pr": null,
+        "ticket": null,
+        "stage": null,
+        "session": "633b0bad-7111-46dc-ab93-4da8b2c5d96f",
+        "id": "e09ceda6-0100-511d-b135-84dd42404feb",
+        "at": "2026-12-24T01:16:44.143Z",
+        "type": "session.working",
+        "data": {
+          "start": "2026-12-24T01:14:23.764Z"
+        }
+      },
+      {
+        "repo": "lunamill-ai/lunamill",
+        "pr": 222,
+        "ticket": null,
+        "stage": "review",
+        "session": "633b0bad-7111-46dc-ab93-4da8b2c5d96f",
+        "id": "f7ae380c-e2a3-5244-b03c-7cef360768bc",
+        "at": "2026-12-24T01:16:44.143Z",
+        "type": "session.work",
+        "data": {
+          "start": "2026-12-24T01:14:23.764Z"
+        }
+      },
+      {
+        "repo": "lunamill-ai/lunamill",
+        "pr": null,
+        "ticket": null,
+        "stage": null,
+        "session": "511b167b-b1e3-42a1-aa74-68b23cb7aefa",
+        "id": "c3d7d9bc-7532-5422-bf3a-4fa6ac9dd129",
+        "at": "2026-12-24T01:26:15.780Z",
+        "type": "session.working",
+        "data": {
+          "start": "2026-12-24T01:19:00.024Z"
+        }
+      },
+      {
+        "repo": "lunamill-ai/lunamill",
+        "pr": 222,
+        "ticket": null,
+        "stage": "answer",
+        "session": "511b167b-b1e3-42a1-aa74-68b23cb7aefa",
+        "id": "aa7a42af-d61e-5023-97a8-d9404cb1f60a",
+        "at": "2026-12-24T01:26:15.780Z",
+        "type": "session.work",
+        "data": {
+          "start": "2026-12-24T01:19:00.024Z"
+        }
+      },
+      {
+        "repo": "lunamill-ai/lunamill",
+        "pr": null,
+        "ticket": null,
+        "stage": null,
+        "session": "dd4e5992-03f5-4b6b-bae9-a578dc151a68",
+        "id": "1de620d8-0341-5ba6-ac9e-ecd701bbc21b",
+        "at": "2026-12-24T01:29:22.551Z",
+        "type": "session.working",
+        "data": {
+          "start": "2026-12-24T01:28:41.876Z"
+        }
+      },
+      {
+        "repo": "lunamill-ai/lunamill",
+        "pr": 222,
+        "ticket": null,
+        "stage": "review",
+        "session": "dd4e5992-03f5-4b6b-bae9-a578dc151a68",
+        "id": "46d7bf8b-9c6d-5373-a5c1-0faa107a8088",
+        "at": "2026-12-24T01:29:22.551Z",
+        "type": "session.work",
+        "data": {
+          "start": "2026-12-24T01:28:41.876Z"
+        }
+      },
+      {
+        "repo": "lunamill-ai/lunamill",
+        "pr": null,
+        "ticket": null,
+        "stage": null,
+        "session": "848c0a6c-9f0c-41ed-8cc5-c065b9311578",
+        "id": "81062f6e-61ca-5889-a068-74d1bd7b2098",
+        "at": "2026-12-24T02:36:29.912Z",
+        "type": "session.working",
+        "data": {
+          "start": "2026-12-24T02:34:52.288Z"
+        }
+      },
+      {
+        "repo": "lunamill-ai/lunamill",
+        "pr": 222,
+        "ticket": null,
+        "stage": "review",
+        "session": "848c0a6c-9f0c-41ed-8cc5-c065b9311578",
+        "id": "d7d8c428-6473-55eb-ba38-6f020c3e0d28",
+        "at": "2026-12-24T02:36:29.912Z",
+        "type": "session.work",
+        "data": {
+          "start": "2026-12-24T02:34:52.288Z"
+        }
+      }
+    ],
+    "waits": [
+      {
+        "kind": "ready",
+        "from": "2026-12-24T01:12:36.000Z",
+        "to": "2026-12-24T01:12:42.000Z"
+      },
+      {
+        "kind": "merge",
+        "from": "2026-12-24T01:12:42.000Z",
+        "to": "2026-12-24T01:12:45.000Z"
+      },
+      {
+        "kind": "merge",
+        "from": "2026-12-24T01:13:11.000Z",
+        "to": "2026-12-24T01:14:23.764Z"
+      },
+      {
+        "kind": "merge",
+        "from": "2026-12-24T01:16:44.143Z",
+        "to": "2026-12-24T01:19:00.024Z"
+      },
+      {
+        "kind": "merge",
+        "from": "2026-12-24T01:26:15.780Z",
+        "to": "2026-12-24T01:26:56.000Z"
+      },
+      {
+        "kind": "merge",
+        "from": "2026-12-24T01:30:35.000Z",
+        "to": "2026-12-24T02:33:23.000Z"
+      },
+      {
+        "kind": "merge",
+        "from": "2026-12-24T02:37:41.000Z",
+        "to": "2026-12-24T03:20:52.000Z"
+      }
+    ]
   }
 ]

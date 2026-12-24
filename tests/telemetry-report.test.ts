@@ -97,6 +97,7 @@ const history = (n: number, over: Partial<PullHistory> = {}): PullHistory => ({
   createdAt: daysAgo(2),
   isDraft: false,
   branch: `b${n}`,
+  headRepository: "acme/widgets",
   commits: [A],
   timeline: [{ kind: "merged", at: daysAgo(1) }],
   ...over,
@@ -110,9 +111,11 @@ const ciRun = (over: Partial<WorkflowRun> = {}) => ({
   sha: A,
   status: "completed",
   conclusion: "success",
+  createdAt: daysAgo(2),
   startedAt: daysAgo(2),
   updatedAt: daysAgo(2),
   branch: "b31",
+  headRepository: "acme/widgets",
   ...over,
 });
 
