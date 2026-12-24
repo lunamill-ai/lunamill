@@ -6,7 +6,7 @@ Both parts start from each repository's default branch. Nothing of #175's first 
 
 In lunamill-ai/lunamill:
 
-- `src/code-host/types.mts`: `WorkflowRun` gains `branch` and `headRepository`, and `PullHistory` gains `headRepository`, each `string | null`.
+- `src/code-host/types.mts`: `WorkflowRun` gains `branch`, `headRepository`, and `createdAt`, and `PullHistory` gains `headRepository`, each `string | null`.
 - `src/code-host/github.mts`: `HISTORY_FIELDS` gains `headRepository { nameWithOwner }`, which both history queries share, and `historyOf` passes it on. `RestRun` and `runOf` gain `head_branch` and `head_repository.full_name`, which GitHub's list of runs already returns. No request is added.
 - `src/telemetry/pulls.mts`: `readRuns` matches a run to a pull request by its branch first, then by its commit ("Contracts"). `readPull`, `readPulls`, and `pullEvents` keep their shapes.
 - `tests/memory-code-host.ts`: its histories and runs take the new fields. Its runs already take a `branch`.
@@ -25,7 +25,7 @@ In lunamill-ai/lunamill.ai, whose `specs` is `none`:
 ## Contracts
 
 - **Which runs the read keeps for a pull request,** in `readRuns`, over the runs a `push` or a `pull_request` event started:
-  1. First, for each pull request whose `headRepository` is not null: every run not yet taken whose `branch` is the pull request's `branch`, whose `headRepository` is the pull request's, and whose `startedAt` is at or after the pull request's `createdAt`. When the newest of the pull request's `closed`, `merged`, and `reopened` entries is a `closed` or a `merged`, `startedAt` is also at or before that entry.
+  1. First, for each pull request whose `headRepository` is not null: every run not yet taken whose `branch` is the pull request's `branch`, whose `headRepository` is the pull request's, and whose `createdAt` is at or after the pull request's `createdAt`. When the newest of the pull request's `closed`, `merged`, and `reopened` entries is a `closed` or a `merged`, the run's `createdAt` is also at or before that entry. The issue's design says `startedAt`, which GitHub moves when a run is run again, so a run would be dropped, or taken by a later pull request from the same branch name.
   2. Then, as today: every run not yet taken whose commit is one of a pull request's commits, going to the first such pull request.
   3. Each earlier attempt of a kept run is read with `runAttempt`, as today.
 - **The fixture's entry for #222** in `pull-requests.json`:
