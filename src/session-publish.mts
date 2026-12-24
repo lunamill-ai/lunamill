@@ -428,13 +428,14 @@ async function noteCorrection(
   may: Asked,
   pull: number | null,
 ): Promise<void> {
-  const words = may.argv.slice(2);
-  const flag = words.indexOf("--same-as");
-  const sameAs = flag === -1 ? null : Number(words[flag + 1]);
-  const rest = words.filter(
-    (_, i) => flag === -1 || (i !== flag && i !== flag + 1),
-  );
-  const what = rest.at(-1) ?? "";
+  const { addFromRun, parseAdd } = await import("./corrections.mts");
+  // Read as the command reads it, so a note with no words is never posted.
+  const parsed = parseAdd(may.argv.slice(2));
+  if ("code" in parsed) {
+    d.out(`Refused: lunamill corrections add: ${parsed.line}`);
+    return;
+  }
+  const { sameAs, what } = parsed;
   const on =
     d.run.ticket !== null
       ? { ticket: d.run.ticket }
@@ -445,7 +446,6 @@ async function noteCorrection(
     d.out("Refused: lunamill corrections add: no ticket or pull request");
     return;
   }
-  const { addFromRun } = await import("./corrections.mts");
   await addFromRun(
     on,
     { sameAs, what, stage: d.run.kind === "answer" ? "answer" : "build" },

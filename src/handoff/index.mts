@@ -9,6 +9,7 @@
 //   LUNAMILL_HANDOFF/out/build.bundle  the commits, from `lunamill pr push`
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseAdd } from "../corrections.mts";
 import { refuseBareTags } from "../guard-ticket-text.mts";
 import { sectionRefusal } from "../lib/repositories.mts";
 import { replaying, type Call, type On } from "./replay.mts";
@@ -217,6 +218,14 @@ export function intercept(
   if (command === "cost" || (group === "pr" && command === "ready")) {
     out(`Asked: lunamill ${argv.slice(0, 2).join(" ")}`);
     return 0;
+  }
+  // A correction with no words is refused as the command refuses it.
+  if (group === "corrections") {
+    const parsed = parseAdd(argv.slice(2));
+    if ("code" in parsed) {
+      out(`✗ ${parsed.line}`);
+      return parsed.code;
+    }
   }
   const asked = ask(argv, readFile);
   const run = h.run();

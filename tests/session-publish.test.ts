@@ -536,6 +536,21 @@ describe("a correction a session asked for", () => {
     );
   });
 
+  it.each([[["12"]], [["12", ""]], [[""]]])(
+    "is not noted with no words, as %j",
+    async (words) => {
+      commits();
+      asks(OPEN, { ...NOTE, argv: ["corrections", "add", ...words] });
+      const w = world();
+
+      await publish(w.d);
+      expect(w.out.join("\n")).toContain(
+        "Refused: lunamill corrections add: Say what was wrong",
+      );
+      expect(await notes(w)).toBeUndefined();
+    },
+  );
+
   it("is not noted on another ticket", async () => {
     commits();
     asks(OPEN, { ...NOTE, argv: ["corrections", "add", "13", "I x."] });
