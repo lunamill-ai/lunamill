@@ -20,6 +20,7 @@ also opens sign-ups.
   usage from builds in the cloud, the dashboard, and the commands.
 - A mention, marked early access, on three pages already in the menu.
 - A test that compares the page on what is sent with the schema.
+- `lunamill remove` names the keys usage reporting sends with.
 
 ## Decisions
 
@@ -29,5 +30,5 @@ also opens sign-ups.
 - **Page 1 says that signing in also sends the last 30 days,** and that a pause only puts sending off. #230 changes that, and takes out what stops being true.
 - **The pages say that what was sent can't be deleted yet,** and give no address.
 - **The dashboard's page has a row for each of its pages, and names no tile or column,** so it goes stale only when a page is added or removed.
-- **This ticket changes no command.**
+- **This ticket changes one command.** `lunamill remove` names the keys among what is left by hand, which the owner asked for on the pull request.
 - **The page is checked against the schema by a test.** `packages/telemetry/src/schema.mts` exports the names of its fields for it, which changes nothing that is sent.

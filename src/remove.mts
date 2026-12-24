@@ -33,6 +33,7 @@ import { CHOICES_FILE } from "./preset.mts";
 import { builtOf, inUse, keptBy, TOOLS, type Registry } from "./tools.mts";
 import { PROPERTY } from "./init-org.mts";
 import { CONTEXT as REVIEW_VERDICT } from "./review-verdict.mts";
+import { KEY_NAME, MACHINES_PAGE, signedIn } from "./telemetry/settings.mts";
 import * as say from "./lib/output.mts";
 import { terminalAsk } from "./lib/prompts.mts";
 
@@ -94,6 +95,25 @@ function credentialLeftovers(
   lines.push(
     `Delete ${site} from ${shownPath(credentialsPath(env))}, unless another repository on that site uses it${step.revoke ? `, and revoke the token at ${step.revoke.page}` : ""}${held === null ? ", if it is there" : ""}`,
   );
+  return lines;
+}
+
+/** What is left of usage reporting: the key builds in the cloud send
+ * with, and this machine's own. */
+function usageLeftovers(
+  secrets: string[] | null,
+  env: Record<string, string | undefined>,
+): string[] {
+  const lines: string[] = [];
+  if (secrets === null || secrets.includes(KEY_NAME))
+    lines.push(
+      `Delete the secret ${KEY_NAME}${secrets === null ? " if set" : ""}, and revoke its key at ${MACHINES_PAGE}`,
+    );
+  const held = signedIn(env);
+  if (held !== false)
+    lines.push(
+      `Run lunamill logout, once no repository on this machine uses Lunamill${held === null ? ", if you signed in" : ""}`,
+    );
   return lines;
 }
 
@@ -273,6 +293,7 @@ export async function main(_argv: string[], d: RemoveDeps): Promise<number> {
         ],
       ],
     ),
+    ["Usage reporting", usageLeftovers(secrets, env)],
     ["Then", ["Commit this on a branch, open a pull request, and merge it"]],
   ];
   d.out(say.BLANK);

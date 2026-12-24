@@ -622,3 +622,82 @@ describe("lunamill remove, in an organization's repository that is set up", () =
     },
   );
 });
+
+describe("lunamill remove, usage reporting", () => {
+  const group = (out: string[]) => {
+    const at = out.indexOf("  Usage reporting");
+    return at < 0
+      ? null
+      : out
+          .slice(at + 1, out.indexOf("", at))
+          .map((l) => l.replace(/^ {2}\d+\. /, ""));
+  };
+  const run = async (o: {
+    secrets?: Record<string, string>;
+    signedIn?: boolean;
+    spoil?: boolean;
+    settings?: string;
+    url?: string;
+  }) => {
+    const env: Record<string, string> = {
+      XDG_CONFIG_HOME: mkdtempSync(join(tmpdir(), "remove-config-")),
+    };
+    roots.push(env.XDG_CONFIG_HOME!);
+    if (o.signedIn)
+      writeCredential({
+        tool: "telemetry",
+        site: "api.lunamill.ai",
+        values: { LUNAMILL_TELEMETRY_TOKEN: "key_kept" },
+        env,
+      });
+    if (o.spoil) chmodSync(credentialsPath(env), 0o644);
+    if (o.url) env.LUNAMILL_TELEMETRY_URL = o.url;
+    const r = remove({
+      files: { ...SYNCED, ".lunamill/config.yaml": o.settings ?? SETTINGS },
+      secrets: o.secrets,
+      env,
+    });
+    expect(await r.run()).toBe(0);
+    return r.out;
+  };
+  const LOGOUT =
+    "Run lunamill logout, once no repository on this machine uses Lunamill";
+
+  it("names the secret builds in the cloud send with, and the command that signs this machine out, last before Then", async () => {
+    const out = await run({
+      secrets: { LUNAMILL_TELEMETRY_TOKEN: "x" },
+      signedIn: true,
+    });
+    expect(group(out)).toEqual([
+      "Delete the secret LUNAMILL_TELEMETRY_TOKEN, and revoke its key at https://app.lunamill.ai/machines.",
+      `${LOGOUT}.`,
+    ]);
+    expect(out.filter((l) => /^ {2}[A-Z]/.test(l)).slice(-2)).toEqual([
+      "  Usage reporting",
+      "  Then",
+    ]);
+    expect(out.join("\n")).not.toContain("key_kept");
+  });
+
+  it("names neither when no secret is set and this machine is not signed in", async () => {
+    expect(group(await run({}))).toBeNull();
+  });
+
+  it("names the secret if set when the settings cannot be read", async () => {
+    expect(group(await run({ settings: "version: 3\n" }))).toEqual([
+      "Delete the secret LUNAMILL_TELEMETRY_TOKEN if set, and revoke its key at https://app.lunamill.ai/machines.",
+    ]);
+  });
+
+  it("says this machine may be signed in when the file cannot be read", async () => {
+    expect(group(await run({ signedIn: true, spoil: true }))).toEqual([
+      `${LOGOUT}, if you signed in.`,
+    ]);
+  });
+
+  it("still lists what is left when LUNAMILL_TELEMETRY_URL is no address", async () => {
+    expect(group(await run({ url: "nowhere" }))).toEqual([
+      `${LOGOUT}, if you signed in.`,
+    ]);
+  });
+});

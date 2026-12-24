@@ -43,15 +43,12 @@ lunamill remove
 It shows what it will delete or change and asks first. Then it deletes
 Lunamill's files, takes its lines out of the files it shares with your
 coding agent, and prints what is left for you to remove by hand, such as
-secrets, labels, the board's fields, and the tokens on your machine.
+secrets, labels, the board's fields, the tokens on your machine, and the
+keys [usage reporting](../usage/README.md) sends with, in early access.
 
 It commits nothing: commit the changes on a branch and merge them. Then delete the public repository's
 policy by hand
 ([A public repository](../integrations/github.md#a-public-repository-1)).
-
-If builds in the cloud sent their
-[usage](../usage/cloud-builds.md#turn-it-off), in early access, delete the
-secret `LUNAMILL_TELEMETRY_TOKEN` too, which `lunamill remove` doesn't name.
 
 Your review notes, the `attribution` setting, and any `package.json` setup
 added for a spec tool stay.
