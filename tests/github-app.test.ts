@@ -849,6 +849,7 @@ describe("a token that reads a preset's repository", () => {
   it.each([{}, { LUNAMILL_ACROSS: "read" }])(
     "is for that repository alone, and may only read its contents (%o)",
     async (extra) => {
+      // A name of each row's own, since a token made is kept for the process.
       const g = github(routes);
       const token = await presetToken(
         `acme/config-${Object.keys(extra).length}`,

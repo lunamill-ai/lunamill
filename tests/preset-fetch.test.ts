@@ -2,11 +2,12 @@
 // newest commit, one commit in the cache, the sign-in each owner's is read
 // with, and what `lunamill update` and the check of a moved pin are built
 // from.
+import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
 import { load } from "js-yaml";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fileHash, pinsOf, PresetError } from "../src/preset.mts";
 import {
   cachedCommit,
@@ -811,33 +812,83 @@ describe("the check of a lock's pins, under a token made for each preset's repos
     return { d, signedIn, asked, tokenOf };
   };
 
-  it("reads a new pin of the same owner with its repository's own token, before the run's, and asks for it once for several presets of one repository", async () => {
+  const acmeLock = () => {
     root = repo(own([]));
     installAcme(root);
-    const pins = pinsOf(read(root, LOCK), load);
-    expect(pins.map((p) => p.name)).toEqual([ACME, NODE]);
+    return pinsOf(read(root, LOCK), load);
+  };
+
+  it("reads a new pin of the same owner with its repository's own token, before the run's", async () => {
+    const pins = acmeLock();
     const r = reading();
     expect(await pinFaultsSignedIn(r.d, pins, [], load, r.tokenOf)).toEqual([]);
-    expect(r.asked).toEqual([REPO]);
-    expect(r.signedIn.length).toBeGreaterThan(0);
+    expect(r.signedIn).not.toEqual([]);
     expect(new Set(r.signedIn)).toEqual(new Set(["ghs_lunamill-config"]));
   });
 
-  it("reads a moved pin the same way, and asks for nothing for a pin the base has as it is", async () => {
+  it("asks for one token for several presets of one repository", async () => {
+    const pins = acmeLock();
+    expect(pins.map((p) => p.name)).toEqual([ACME, NODE]);
+    const r = reading();
+    await pinFaultsSignedIn(r.d, pins, [], load, r.tokenOf);
+    expect(r.asked).toEqual([REPO]);
+  });
+
+  it("asks for a token for a moved pin", async () => {
     root = repo(own([ACME]));
     install(root, REPO, BASE);
     const pins = pinsOf(read(root, LOCK), load);
-    const same = reading();
-    expect(
-      await pinFaultsSignedIn(same.d, pins, pins, load, same.tokenOf),
-    ).toEqual([]);
-    expect(same.asked).toEqual([]);
-    const moved = reading();
+    const r = reading();
     const base = [{ ...pins[0]!, commit: "0".repeat(40) }];
-    expect(
-      await pinFaultsSignedIn(moved.d, pins, base, load, moved.tokenOf),
-    ).toEqual([]);
-    expect(moved.asked).toEqual([REPO]);
+    expect(await pinFaultsSignedIn(r.d, pins, base, load, r.tokenOf)).toEqual(
+      [],
+    );
+    expect(r.asked).toEqual([REPO]);
+  });
+
+  it("asks for no token for a pin the base has as it is", async () => {
+    root = repo(own([ACME]));
+    install(root, REPO, BASE);
+    const pins = pinsOf(read(root, LOCK), load);
+    const r = reading();
+    expect(await pinFaultsSignedIn(r.d, pins, pins, load, r.tokenOf)).toEqual(
+      [],
+    );
+    expect(r.asked).toEqual([]);
+  });
+
+  it("asks the organization's App, by default, for a token that can only read that repository", async () => {
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const bodies: unknown[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+      if (String(url).endsWith("/access_tokens")) {
+        bodies.push(JSON.parse(String(init.body)));
+        return new Response(JSON.stringify({ token: "ghs_app" }));
+      }
+      return new Response(JSON.stringify({ id: 7 }));
+    });
+    try {
+      const pins = acmeLock();
+      const r = reading();
+      r.d.env = {
+        ...r.d.env,
+        LUNAMILL_APP_CLIENT_ID: "Iv23p",
+        LUNAMILL_APP_PRIVATE_KEY: privateKey.export({
+          type: "pkcs1",
+          format: "pem",
+        }) as string,
+      };
+      expect(await pinFaultsSignedIn(r.d, pins, [], load)).toEqual([]);
+      expect(bodies).toEqual([
+        {
+          repositories: ["lunamill-config"],
+          permissions: { contents: "read" },
+        },
+      ]);
+      expect(new Set(r.signedIn)).toEqual(new Set(["ghs_app"]));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("asks for no token for another owner's preset", async () => {

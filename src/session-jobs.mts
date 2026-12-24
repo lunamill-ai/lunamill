@@ -28,7 +28,7 @@ import {
   sandboxSettings,
   sessionCommand,
 } from "./agent/claude-code-session.mts";
-import { acrossGitEnv, presetToken } from "./code-host/across.mts";
+import { acrossGitEnv } from "./code-host/across.mts";
 import { openCodeHost, reachCodeHost } from "./code-host/index.mts";
 import { startMarker } from "./poller.mts";
 import { linkLines } from "./ticket-repositories.mts";
@@ -206,7 +206,6 @@ async function runPrepare(argv: string[], env: Env): Promise<number> {
         at(commit),
         at("HEAD"),
         load,
-        (repo) => presetToken(repo),
       );
     },
     git: (args) => git(repoRoot(), args),

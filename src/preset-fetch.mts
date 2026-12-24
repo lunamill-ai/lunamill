@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { devNull, homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { presetToken } from "./code-host/across.mts";
 import { DEFAULT_CODE_HOST, openCodeHost } from "./code-host/index.mts";
 import { cacheRoot, presetCommitDir } from "./lib/cache.mts";
 import {
@@ -397,14 +398,16 @@ const readFor = (pin: Pinned, base: Pinned[]) =>
  * reads read with a token `tokenOf` makes for that repository alone, once
  * for all its presets. A repository whose token cannot be made is read not
  * at all: each of its pins is named with the reason, and the others are
- * still checked. Where `tokenOf` gives none, the run's own sign-in reads
- * it, as `gitEnv` says. */
+ * still checked. `tokenOf` is the organization's App's, by default,
+ * which makes none where no app's key reaches the step: then the run's
+ * own sign-in reads it, as `gitEnv` says. */
 export async function pinFaultsSignedIn(
   d: FetchDeps,
   pins: Pinned[],
   base: Pinned[],
   load: (text: string) => unknown,
-  tokenOf: (repo: string) => Promise<string | null>,
+  tokenOf: (repo: string) => Promise<string | null> = (repo) =>
+    presetToken(repo, d.env),
 ): Promise<string[]> {
   const tokens = new Map<string, string>();
   const unmade = new Map<string, string>();
