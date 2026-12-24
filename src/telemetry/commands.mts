@@ -1,6 +1,6 @@
 // `lunamill login`, `logout`, and `telemetry status|show|flush|report`: hidden
-// until telemetry is released, so left out of `lunamill --help`, the docs,
-// and init.
+// until telemetry is released, so left out of `lunamill --help` and
+// docs/reference/cli.md. docs/usage/ documents them, as early access.
 //
 // `login` runs the OAuth device flow against the API: it prints a code to
 // enter at app.lunamill.ai/activate, waits for the sign-in, and keeps the
