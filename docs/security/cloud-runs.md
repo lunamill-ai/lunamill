@@ -75,11 +75,11 @@ machines, which installs everything again.
 
 ## What each job holds
 
-| Job     | AI in it                    | What it holds                                                                                                                                                   |
-| ------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Prepare | No                          | The organization app's key, or your build token                                                                                                                 |
-| Session | Yes, in the agent's sandbox | What pays for the session, kept from every command it runs, and your repository's own secrets, such as the one your `.npmrc` reads, which its commands can read |
-| Publish | No                          | The app's key, or your build token. A review's Publish also holds the workflow's own token, which posts the verdict                                             |
+| Job     | AI in it                    | What it holds                                                                                                                                                                                                                                            |
+| ------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Prepare | No                          | The organization app's key, or your build token                                                                                                                                                                                                          |
+| Session | Yes, in the agent's sandbox | What pays for the session, kept from every command it runs, and your repository's own secrets, such as the one your `.npmrc` reads, which its commands can read                                                                                          |
+| Publish | No                          | The app's key, or your build token. A review's Publish also holds the workflow's own token, which posts the verdict. With [usage reporting](../usage/cloud-builds.md) on, in early access, its two steps that publish also hold the key that sends usage |
 
 No token of yours for the code host reaches the session's job. Its own
 workflow token can only read packages, for the step that installs your

@@ -4,7 +4,7 @@
 // nothing at all.
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { readCredential } from "../lib/credentials.mts";
+import { hasEntry, readCredential } from "../lib/credentials.mts";
 
 type Env = Record<string, string | undefined>;
 
@@ -16,6 +16,10 @@ export const KEY_NAME = "LUNAMILL_TELEMETRY_TOKEN";
 
 /** The credentials file's entry for keys, filed by the API's host. */
 export const KEY_TOOL = "telemetry";
+
+/** Where a person revokes a key, a machine's or that of builds in the
+ * cloud. */
+export const MACHINES_PAGE = "https://app.lunamill.ai/machines";
 
 /** The API's address, without a trailing slash. */
 export function apiUrl(env: Env): string {
@@ -53,6 +57,16 @@ export function telemetryKey(env: Env): Key | null {
     return found.state === "found"
       ? { key: found.values[KEY_NAME]!, source: found.source }
       : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the credentials file holds a key; null when that cannot be
+ * told. */
+export function signedIn(env: Env): boolean | null {
+  try {
+    return hasEntry(KEY_TOOL, apiHost(env), env);
   } catch {
     return null;
   }

@@ -19,8 +19,10 @@ and pull requests beyond its comments and labels.
   [GitHub organizations](../integrations/github-organizations.md#what-setup-adds).
 - **On your machine:** the `lunamill` command, the versions it downloads
   in `~/.cache/lunamill/`, the clones of a ticket's other repositories in
-  `~/.local/share/lunamill/work/`, and your tokens and presets in
-  `~/.config/lunamill/`
+  `~/.local/share/lunamill/work/`, a small record of each session in
+  `~/.local/state/lunamill/`
+  ([Usage reporting](../usage/README.md#turn-it-off)), and your tokens and
+  presets in `~/.config/lunamill/`
   ([The file on your machine](../security/credentials.md#the-file-on-your-machine)).
 
 ## Before you remove it
@@ -41,7 +43,8 @@ lunamill remove
 It shows what it will delete or change and asks first. Then it deletes
 Lunamill's files, takes its lines out of the files it shares with your
 coding agent, and prints what is left for you to remove by hand, such as
-secrets, labels, the board's fields, and the tokens on your machine.
+secrets, labels, the board's fields, the tokens on your machine, and the
+keys [usage reporting](../usage/README.md) sends with, in early access.
 
 It commits nothing: commit the changes on a branch and merge them. Then delete the public repository's
 policy by hand
@@ -58,9 +61,14 @@ unpushed work, and names it.
 To take Lunamill off your machine, once no repository there uses it:
 
 ```bash
+lunamill logout
 rm ~/.local/bin/lunamill
-rm -rf ~/.cache/lunamill ~/.config/lunamill ~/.local/share/lunamill
+rm -rf ~/.cache/lunamill ~/.config/lunamill ~/.local/share/lunamill ~/.local/state/lunamill
 ```
+
+`lunamill logout` revokes the key this machine sends
+[usage](../usage/README.md) with, in early access, and changes nothing if
+you never signed in.
 
 `~/.config/lunamill/` holds your tokens, which are also stored as your
 repositories' secrets
@@ -78,7 +86,8 @@ An owner does this by hand, on the code host, in this order:
 4. **Uninstall the app, then delete it**
    ([Taking the App out](../integrations/github-organizations.md#taking-the-app-out)).
 5. **Delete the secrets and the variable** under Secrets and variables,
-   Actions, leaving the coding agent's if another workflow reads it.
+   Actions, `LUNAMILL_TELEMETRY_TOKEN` among them if builds in the cloud sent
+   their usage. Leave the coding agent's if another workflow reads it.
 6. **Keep the board, or delete it.**
 
 **It worked when** a pull request in a repository that was set up can

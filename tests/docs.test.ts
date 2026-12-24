@@ -3,6 +3,13 @@
 import { fencedLines } from "../src/lib/fences.mts";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
+import {
+  DATA_FIELDS,
+  ENVELOPE_FIELDS,
+  EVENT_TYPES,
+  type TelemetryEvent,
+  validateEvent,
+} from "@lunamill-ai/telemetry";
 import { load } from "js-yaml";
 import { describe, expect, it } from "vitest";
 import { BUILT } from "../src/tool-names.mts";
@@ -370,6 +377,7 @@ const SECTIONS = [
   "concepts",
   "reviews",
   "cloud",
+  "usage",
   "security",
   "integrations",
   "maintain",
@@ -1691,7 +1699,7 @@ describe("the docs, naming tools and on their shapes", () => {
     );
   });
 
-  it("keep developing.md and the ten sections' folders under docs/, and nothing else", () => {
+  it("keep developing.md and the eleven sections' folders under docs/, and nothing else", () => {
     expect(readdirSync(join(PACKAGE, "docs")).sort()).toEqual(
       [...SECTIONS, "developing.md"].sort(),
     );
@@ -1799,5 +1807,182 @@ describe("the docs on installing Lunamill", () => {
       built.filter(([name]) => part.test(name!)).map(([, state]) => state);
     expect(stateOf(/^A single file for macOS and Linux/)).toEqual(["Working"]);
     expect(stateOf(/Windows itself/)).toEqual([]);
+  });
+});
+
+type Fields = Record<string, readonly string[]>;
+
+const TOKEN_FIELDS = [
+  "input",
+  "cacheWrite5m",
+  "cacheWrite1h",
+  "cacheRead",
+  "output",
+];
+
+const inBackticks = (text: string) =>
+  [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]!);
+
+/** Each event type `docs/usage/what-is-sent.md` names, with every name in
+ * backticks beside it: a row of "Each event", or a part of the sentence on
+ * what an older Lunamill sends. */
+function eventsNamed(page: string): Map<string, string[]> {
+  const section = sectionOf(page, "## Each event");
+  const found = new Map<string, string[]>();
+  for (const [event, , holds] of rows(section))
+    for (const type of inBackticks(event!))
+      found.set(type, [
+        ...inBackticks(holds!),
+        ...(holds!.includes("the same tokens") ? TOKEN_FIELDS : []),
+      ]);
+  const older = /An older Lunamill also sends ([\s\S]*?)\.(\n|$)/.exec(section);
+  for (const part of older?.[1]!.split(";") ?? []) {
+    const [type, ...fields] = inBackticks(part);
+    if (type !== undefined) found.set(type, fields);
+  }
+  return found;
+}
+
+/** What `docs/usage/what-is-sent.md` leaves out of the events' list, and each
+ * type it names that the list doesn't have. */
+function unsaid(
+  page: string,
+  envelope: readonly string[],
+  data: Fields,
+): string[] {
+  const carried = rows(sectionOf(page, "## What every event carries")).flatMap(
+    ([field]) => inBackticks(field!),
+  );
+  const events = eventsNamed(page);
+  return [
+    ...envelope
+      .filter((field) => !carried.includes(field))
+      .map((field) => `every event's ${field}`),
+    ...Object.entries(data).flatMap(([type, fields]) => {
+      const named = events.get(type);
+      if (named === undefined) return [type];
+      return fields
+        .filter((field) => !named.includes(field))
+        .map((field) => `${type}'s ${field}`);
+    }),
+    ...[...events.keys()]
+      .filter((type) => !(type in data))
+      .map((type) => `no such event: ${type}`),
+  ];
+}
+
+describe("unsaid", () => {
+  const page = `# What is sent
+
+## What every event carries
+
+| Field | What it holds |
+| --- | --- |
+| \`id\` | The event's ID |
+
+## Each event
+
+| Event | What happened | What its \`data\` holds |
+| --- | --- | --- |
+| \`stage.ended\` | A run ended | \`outcome\`, such as \`stopped\` |
+| \`session.usage\` | A total | the same tokens |
+
+An older Lunamill also sends \`stage.started\`; \`session.active\`, with
+\`ms\`; and \`ci.result\`, with \`passed\`.
+`;
+  const data = {
+    "stage.ended": ["outcome"],
+    "session.usage": TOKEN_FIELDS,
+    "stage.started": [],
+    "session.active": ["ms"],
+    "ci.result": ["passed"],
+  };
+
+  it("finds nothing on a page that names every field and type", () => {
+    expect(unsaid(page, ["id"], data)).toEqual([]);
+  });
+
+  it("finds a field every event carries that the page leaves out", () => {
+    expect(unsaid(page, ["id", "v"], data)).toEqual(["every event's v"]);
+  });
+
+  it.each([
+    ["in its row", "stage.ended", "ms"],
+    ["in the sentence on an older Lunamill", "ci.result", "ms"],
+  ])("finds a type's field left out %s", (_, type, field) => {
+    const more = {
+      ...data,
+      [type]: [...data[type as keyof typeof data], field],
+    };
+    expect(unsaid(page, ["id"], more)).toEqual([`${type}'s ${field}`]);
+  });
+
+  it("finds a field that only another type's row names", () => {
+    const more = { ...data, "session.usage": [...TOKEN_FIELDS, "outcome"] };
+    expect(unsaid(page, ["id"], more)).toEqual(["session.usage's outcome"]);
+  });
+
+  it("finds a type the page leaves out", () => {
+    expect(unsaid(page, ["id"], { ...data, "ci.run": ["commit"] })).toEqual([
+      "ci.run",
+    ]);
+  });
+
+  it("finds a second type in a row that is not an event", () => {
+    const two = page.replace(
+      "| `stage.ended`",
+      "| `stage.ended`, `stage.lost`",
+    );
+    expect(unsaid(two, ["id"], data)).toEqual(["no such event: stage.lost"]);
+  });
+
+  it.each(["stage.ended", "ci.result"] as const)(
+    "finds that %s, which the page names, is not an event",
+    (type) => {
+      const { [type]: _, ...fewer } = data;
+      expect(unsaid(page, ["id"], fewer)).toEqual([`no such event: ${type}`]);
+    },
+  );
+});
+
+describe("the docs on usage reporting", () => {
+  const PAGES = [
+    "README.md",
+    "cloud-builds.md",
+    "commands.md",
+    "dashboard.md",
+    "what-is-sent.md",
+  ];
+
+  it("are five pages", () => {
+    expect(readdirSync(join(PACKAGE, "docs/usage")).sort()).toEqual(PAGES);
+  });
+
+  it("say on each page's third line that app.lunamill.ai is invite-only", () => {
+    const without = pages()
+      .filter((page) => page.startsWith("docs/usage/"))
+      .filter(
+        (page) =>
+          read(page).split("\n")[2] !==
+          "_Early access: app.lunamill.ai is invite-only for now._",
+      );
+    expect(without).toEqual([]);
+  });
+
+  it("show an event as the schema takes it, with every field it can carry", () => {
+    const [, shown] = /^```json\n([\s\S]*?)^```/m.exec(
+      read("docs/usage/what-is-sent.md"),
+    )!;
+    const event = JSON.parse(shown!) as TelemetryEvent;
+    expect(validateEvent(event)).toEqual({ ok: true, event });
+    expect(Object.keys(event)).toEqual([...ENVELOPE_FIELDS, "data"]);
+    expect(Object.keys(event.data)).toEqual(DATA_FIELDS[event.type]);
+  });
+
+  it("name every field and event Lunamill can send, and no other event", () => {
+    expect(Object.keys(DATA_FIELDS)).toEqual(EVENT_TYPES);
+    expect(
+      unsaid(read("docs/usage/what-is-sent.md"), ENVELOPE_FIELDS, DATA_FIELDS),
+    ).toEqual([]);
   });
 });

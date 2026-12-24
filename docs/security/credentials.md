@@ -46,6 +46,7 @@ repository:
 | `LUNAMILL_APP_PRIVATE_KEY`, a secret | The key of the organization's GitHub App, from which each job makes a token. [Replacing the App's key](../integrations/github-organizations.md#replacing-the-apps-key) has the steps |
 | `LUNAMILL_APP_CLIENT_ID`, a variable | Which App the key belongs to                                                                                                                                                         |
 | `CLAUDE_CODE_OAUTH_TOKEN`, a secret  | What pays for sessions, or `ANTHROPIC_API_KEY` for an API key                                                                                                                        |
+| `LUNAMILL_TELEMETRY_TOKEN`, a secret | A key that can only send [usage](../usage/cloud-builds.md) to lunamill.ai. Early access                                                                                              |
 
 On your personal account, `lunamill init` stores these on each repository, and
 so does an organization's repository its secrets don't reach
@@ -58,6 +59,7 @@ so does an organization's repository its secrets don't reach
 | `LUNAMILL_BUILD_TOKEN`     | Builds in the cloud. Optional with a board token; used instead of it when both are set | [A classic token](https://github.com/settings/tokens/new?scopes=repo,workflow&description=Lunamill%20builds) with `repo` and `workflow`                    |
 | `LUNAMILL_AUTOMERGE_TOKEN` | Pull requests that merge themselves                                                    | [A classic token](https://github.com/settings/tokens/new?scopes=repo&description=Lunamill%20auto-merge) with `repo`                                        |
 | `LUNAMILL_SIGNING_KEY`     | Signed commits on Lunamill's updates. Read by the updates' job alone                   | [Signed commits on Lunamill's updates](../integrations/github.md#signed-commits-on-lunamills-updates)                                                      |
+| `LUNAMILL_TELEMETRY_TOKEN` | What sends [usage](../usage/cloud-builds.md) to lunamill.ai. Early access              | `lunamill init` makes it when you say yes                                                                                                                  |
 
 The account that makes a token is the one its work is done as, and must
 be able to write to the repository, and to the Project for the board

@@ -181,6 +181,14 @@ const TYPES = {
 export type EventType = keyof typeof TYPES;
 export const EVENT_TYPES = Object.keys(TYPES) as EventType[];
 
+/** The names of the fields every event carries, `data` left out, and of
+ * those in each type's `data`: what the docs' list is checked against. */
+export const ENVELOPE_FIELDS: readonly string[] = Object.keys(ENVELOPE);
+export const DATA_FIELDS: Readonly<Record<string, readonly string[]>> =
+  Object.fromEntries(
+    Object.entries(TYPES).map(([type, fields]) => [type, Object.keys(fields)]),
+  );
+
 export type Tokens = {
   input: number;
   cacheWrite5m: number;
