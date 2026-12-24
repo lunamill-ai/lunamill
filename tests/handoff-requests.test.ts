@@ -46,6 +46,7 @@ describe("what a session's command is", () => {
     ["follow-up", "A title.", "What is wrong."],
     ["pr", "follow-ups", "--event", "e.json"],
     ["pr", "ticket", "31", "12"],
+    ["corrections", "add", "12", "I left out the empty state."],
   ])("a write, when it is factory %s %s", (...argv) => {
     expect(isWrite(argv)).toBe(true);
   });
@@ -55,6 +56,7 @@ describe("what a session's command is", () => {
     ["ticket", "label", "12", "--was-removed", "spec"],
     ["ticket", "refined", "12", "--check"],
     ["pr", "threads", "31"],
+    ["corrections", "list", "12"],
     ["gate"],
   ])("a read or local, when it is factory %s %s", (...argv) => {
     expect(isWrite(argv)).toBe(false);
@@ -111,6 +113,21 @@ describe("what Publish runs of it", () => {
       "an answer's follow-up",
       asked("follow-up", "A title.", "What is wrong."),
       answer,
+    ],
+    [
+      "a correction on its ticket",
+      asked("corrections", "add", "12", "I left out the empty state."),
+      build,
+    ],
+    [
+      "a correction with no ticket named",
+      asked("corrections", "add", "I left out the empty state."),
+      answer,
+    ],
+    [
+      "a correction that repeats one",
+      asked("corrections", "add", "--same-as", "2", "I left out the error."),
+      { ...answer, ticket: null },
     ],
     [
       "a reply on its pull request",
@@ -203,6 +220,32 @@ describe("what Publish runs of it", () => {
         { ...answer, kind },
       ],
     ),
+    ...(["review", "conflict", "dependency"] as const).map(
+      (kind): [string, string, Asked, ThisRun] => [
+        `a ${kind}'s correction`,
+        "not in this run",
+        asked("corrections", "add", "12", "I left out the empty state."),
+        { ...answer, kind },
+      ],
+    ),
+    [
+      "a correction on another ticket",
+      "13 is not this run's",
+      asked("corrections", "add", "13", "I left out the empty state."),
+      build,
+    ],
+    [
+      "a correction on a ticket, in a run with none",
+      "12 is not this run's",
+      asked("corrections", "add", "12", "I left out the empty state."),
+      { ...answer, ticket: null },
+    ],
+    [
+      "a correction that repeats no number",
+      "--same-as takes a number",
+      asked("corrections", "add", "--same-as", "two", "I left out the error."),
+      build,
+    ],
     [
       "the tickets a merge opens",
       "a session can't ask for this",

@@ -162,6 +162,45 @@ describe("a Lunamill command in a session in the cloud", () => {
     ]);
   });
 
+  it("names a correction's ticket and never its words, and never tells the session to stop", () => {
+    const out: string[] = [];
+    const ask = (...argv: string[]) =>
+      intercept(
+        ["corrections", "add", ...argv],
+        handoffIn({ [HANDOFF]: build() })!,
+        (line) => out.push(line),
+      );
+    expect(ask("12", "I left out the empty state.")).toBe(0);
+    expect(ask("--same-as", "1", "I left out the error.")).toBe(0);
+    expect(ask("12", "--same-as", "1", "I left out the title.")).toBe(0);
+    expect(ask("13", "I left out the empty state.")).toBe(1);
+    expect(out).toEqual([
+      "Asked: lunamill corrections add 12",
+      "Asked: lunamill corrections add",
+      "Asked: lunamill corrections add 12",
+      "✗ Can't ask for this. lunamill corrections add 13: 13 is not this run's",
+    ]);
+  });
+
+  it("refuses a correction with no words, as the command does", () => {
+    const out: string[] = [];
+    const ask = (...argv: string[]) =>
+      intercept(
+        ["corrections", "add", ...argv],
+        handoffIn({ [HANDOFF]: build() })!,
+        (line) => out.push(line),
+      );
+    expect(ask("")).toBe(2);
+    expect(ask("12")).toBe(2);
+    expect(ask("12", " ")).toBe(2);
+    expect(out).toEqual([
+      '✗ Say what was wrong: lunamill corrections add N "WHAT"',
+      '✗ Say what was wrong: lunamill corrections add 12 "WHAT"',
+      '✗ Say what was wrong: lunamill corrections add 12 "WHAT"',
+    ]);
+    expect(() => asked()).toThrow();
+  });
+
   it.each([
     ["ticket", "cost", "12"],
     ["pr", "cost", "31"],

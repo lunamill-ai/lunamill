@@ -220,6 +220,15 @@ describe("Lunamill's usage", () => {
     expect(new Set(listed)).toEqual(new Set(docs));
   });
 
+  it("lists corrections list N under Every day", () => {
+    const usage = factory([]).stderr.split("\n");
+    const at = usage.indexOf("Every day");
+    const row = usage.findIndex((l) => l.includes("corrections list N"));
+    expect(row).toBeGreaterThan(at);
+    expect(usage.slice(at, row).includes("")).toBe(false);
+    expect(usage[row]).toContain("Print what was corrected on ticket N");
+  });
+
   it("says a command it does not have is not there, before the usage", () => {
     const r = factory(["ticket", "nonesuch"]);
 

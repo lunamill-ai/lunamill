@@ -1,5 +1,6 @@
 import { memorySessions } from "./memory-sessions.ts";
 import type { Clock } from "../src/lib/clock.mts";
+import type { SessionNotes } from "../src/lib/session-corrections.mts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1210,6 +1211,52 @@ describe("what the skills run in place of the code host's and the runner's own t
         head: { branch: "issue-9-fix" },
         base: { branch: "main" },
       });
+    });
+
+    it("moves the session's kept corrections to the ticket it builds, or to itself, printing only on standard error", async () => {
+      const store = () => {
+        const s = {
+          notes: {
+            kept: [
+              { text: "I left out the state.", stage: null, sameAs: null },
+            ],
+            counts: {},
+          } as SessionNotes,
+          read: () => structuredClone(s.notes),
+          write: (n: SessionNotes) => void (s.notes = structuredClone(n)),
+        };
+        return s;
+      };
+      const err: string[] = [];
+      vi.spyOn(console, "error").mockImplementation((l) => void err.push(l));
+      const tickets = memoryTickets([{ number: 9 }]);
+      const linked = onBranch("issue-9-fix", "Closes #9\n\nWhy.");
+      linked.d.tickets = async () => ({ tickets: tickets.tickets, own: true });
+      linked.d.notes = store();
+      await main(
+        ["open", "--title", "Fix it", "--body-file", "b.md"],
+        linked.d,
+      );
+      expect(linked.out).toEqual(["8"]);
+      expect(
+        tickets
+          .comments(9)
+          .some((c) => c.body.includes("1. I left out the state.")),
+      ).toBe(true);
+
+      const none = onBranch("fix", "Why.");
+      none.d.tickets = async () => ({ tickets: tickets.tickets, own: true });
+      none.d.notes = store();
+      await main(["open", "--title", "Fix it", "--body-file", "b.md"], none.d);
+      expect(
+        (await none.host.codeHost.comments(8)).map((c) => c.body).join(),
+      ).toContain(
+        "**Corrections on this pull request**\n\n1. I left out the state.",
+      );
+      expect(err).toEqual([
+        "✓ Moved 1 note to #9, as 1",
+        "✓ Moved 1 note to pull request #8, as 1",
+      ]);
     });
 
     it("opens it ready with --ready, into the branch --base names", async () => {

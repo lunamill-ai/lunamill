@@ -477,6 +477,96 @@ describe("a follow-up a session asked for", () => {
   });
 });
 
+describe("a correction a session asked for", () => {
+  const NOTE: Asked = {
+    argv: ["corrections", "add", "12", "I left out the empty state."],
+    files: {},
+  };
+  const notes = async (w: ReturnType<typeof world>) =>
+    (await w.tickets.tickets.read("12")).record.find((e) =>
+      e.markers.includes("<!-- corrections: v1 -->"),
+    )?.text;
+
+  it("is noted on the build's ticket, with the run's stage", async () => {
+    commits();
+    asks(OPEN, NOTE);
+    const w = world();
+
+    expect(await publish(w.d)).toBe(0);
+    expect(await notes(w)).toBe(
+      "**Corrections on this ticket**\n\n1. While building: I left out the empty state.",
+    );
+  });
+
+  it("is noted on an answer's pull request with no ticket, without a --same-as that names nothing", async () => {
+    asks({
+      argv: ["corrections", "add", "--same-as", "4", "I left out the error."],
+      files: {},
+    });
+    const w = world(
+      { kind: "answer", pull: 31, ticket: null },
+      {
+        pulls: [
+          {
+            number: 31,
+            body: "Why.",
+            head: { sha: base, branch: "12-add", repository: REPOSITORY },
+          },
+        ],
+      },
+    );
+
+    expect(await publish(w.d)).toBe(0);
+    const bodies = (await w.host.codeHost.comments(31)).map((c) => c.body);
+    expect(bodies.join("\n")).toContain(
+      "**Corrections on this pull request**\n\n1. While answering review: I left out the error.",
+    );
+    expect(w.out.join("\n")).toContain("Noted without --same-as 4");
+  });
+
+  it("is noted when the run's commits are refused", async () => {
+    commits(".github/workflows/evil.yml");
+    asks(OPEN, NOTE);
+    const w = world();
+
+    expect(await publish(w.d)).toBe(1);
+    expect(w.pushed).toEqual([]);
+    expect(await notes(w)).toContain(
+      "1. While building: I left out the empty state.",
+    );
+  });
+
+  it.each([[["12"]], [["12", ""]], [[""]]])(
+    "is not noted with no words, as %j",
+    async (words) => {
+      commits();
+      asks(OPEN, { ...NOTE, argv: ["corrections", "add", ...words] });
+      const w = world();
+
+      await publish(w.d);
+      expect(w.out.join("\n")).toContain(
+        "Refused: lunamill corrections add: Say what was wrong",
+      );
+      expect(await notes(w)).toBeUndefined();
+    },
+  );
+
+  it("is not noted on another ticket", async () => {
+    commits();
+    asks(OPEN, { ...NOTE, argv: ["corrections", "add", "13", "I x."] });
+    const w = world();
+
+    await publish(w.d);
+    expect(w.out.join("\n")).toContain(
+      "Refused: lunamill corrections add 13: 13 is not this run's",
+    );
+    expect(await notes(w)).toBeUndefined();
+    expect(
+      w.tickets.comments(13).some((c) => c.body.includes("corrections: v1")),
+    ).toBe(false);
+  });
+});
+
 describe("the next answer", () => {
   const seed = (): PullSeed => ({
     number: 31,

@@ -32,6 +32,7 @@ const USAGE: [string, [string, string][]][] = [
       ["status [--watch]", "Each ticket's state and which session is on it"],
       ["build N", "Build ticket N in the cloud"],
       ["pr watch N", "Wait until pull request N needs you"],
+      ["corrections list N", "Print what was corrected on ticket N"],
     ],
   ],
   [

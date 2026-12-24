@@ -52,12 +52,13 @@ under [`tickets.fields`](config/tickets.md#ticketsfields), such as
 
 ## Every day
 
-| Command                   | When you run it                                                              |
-| ------------------------- | ---------------------------------------------------------------------------- |
-| `lunamill status`         | To see each ticket's state and which [session](glossary.md#session) is on it |
-| `lunamill status --watch` | The same, every 15 seconds                                                   |
-| `lunamill build N`        | To build ticket N in the cloud. Prints the run's link                        |
-| `lunamill pr watch N`     | To wait until pull request N needs you, and be told why                      |
+| Command                       | When you run it                                                                     |
+| ----------------------------- | ----------------------------------------------------------------------------------- |
+| `lunamill status`             | To see each ticket's state and which [session](glossary.md#session) is on it        |
+| `lunamill status --watch`     | The same, every 15 seconds                                                          |
+| `lunamill build N`            | To build ticket N in the cloud. Prints the run's link                               |
+| `lunamill pr watch N`         | To wait until pull request N needs you, and be told why                             |
+| `lunamill corrections list N` | To see what a session was [corrected](../workflow/corrections.md) about on ticket N |
 
 For 30 days before either token stops working, `status` ends with a line
 that says when.

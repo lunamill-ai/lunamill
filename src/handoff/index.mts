@@ -9,6 +9,7 @@
 //   LUNAMILL_HANDOFF/out/build.bundle  the commits, from `lunamill pr push`
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseAdd } from "../corrections.mts";
 import { refuseBareTags } from "../guard-ticket-text.mts";
 import { sectionRefusal } from "../lib/repositories.mts";
 import { replaying, type Call, type On } from "./replay.mts";
@@ -140,11 +141,12 @@ const waits = (argv: string[]) =>
     (argv[1] === "state" && argv.includes("--wait")));
 
 const POSTED =
-  /^(?:follow-up$|ticket (?:comment|edit|open)$|pr (?:comment|open)$)/;
+  /^(?:follow-up$|corrections add$|ticket (?:comment|edit|open)$|pr (?:comment|open)$)/;
 
 /** Every word a command posts. */
 const wordsOf = ({ argv, files }: Asked) => [
   ...(argv[0] === "follow-up" ? argv.slice(1) : []),
+  ...(argv[0] === "corrections" ? argv.slice(2) : []),
   ...(argv.includes("--title") ? [argv[argv.indexOf("--title") + 1]] : []),
   ...Object.values(files),
 ];
@@ -174,6 +176,17 @@ function textRefused(
       ? fault(wordsOf(may).join("\n\n"))
       : undefined;
   return found ? `lunamill ${name}: it ${found}` : null;
+}
+
+/** The words an `Asked:` line names: a note's ticket, and never its words. */
+function shownAsked(argv: string[]): string {
+  if (argv[0] !== "corrections") return argv.slice(0, 3).join(" ");
+  const words = argv
+    .slice(2)
+    .filter((w, i, all) => w !== "--same-as" && all[i - 1] !== "--same-as");
+  return ["corrections", "add", ...(words.length > 1 ? [words[0]] : [])].join(
+    " ",
+  );
 }
 
 /** What a session's command does in place of reaching anything: the exit
@@ -206,6 +219,14 @@ export function intercept(
     out(`Asked: lunamill ${argv.slice(0, 2).join(" ")}`);
     return 0;
   }
+  // A correction with no words is refused as the command refuses it.
+  if (group === "corrections") {
+    const parsed = parseAdd(argv.slice(2));
+    if ("code" in parsed) {
+      out(`✗ ${parsed.line}`);
+      return parsed.code;
+    }
+  }
   const asked = ask(argv, readFile);
   const run = h.run();
   // Told now, the session can ask again; Publish would only leave it out.
@@ -217,6 +238,6 @@ export function intercept(
     return 1;
   }
   h.add(asked);
-  out(`Asked: lunamill ${argv.slice(0, 3).join(" ")}`);
+  out(`Asked: lunamill ${shownAsked(argv)}`);
   return 0;
 }

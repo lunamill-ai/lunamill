@@ -68,6 +68,7 @@ const given = (args: string[], flag: string) =>
  * pull request. */
 function writes([word, sub, ...args]: string[]): boolean {
   if (word === "pr" || word === "follow-up") return true;
+  if (word === "corrections") return sub !== "list";
   if (word !== "ticket" || sub === undefined || READS.has(sub)) return false;
   if (sub === "label")
     return (

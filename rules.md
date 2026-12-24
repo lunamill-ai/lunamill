@@ -7,7 +7,8 @@ differ, `CLAUDE.md` wins.
 
 Tickets are read and written only through `lunamill ticket`,
 and a pull request's conversation comments and labels through
-`lunamill pr`, so the rules and skills hold whatever the ticket system.
+`lunamill pr`, with a follow-up and a correction through their own
+commands, so the rules and skills hold whatever the ticket system.
 
 A label is named here by its key under `tickets.labels` or
 `code-host.labels`, such as `spec` or `verdict-override`, and those
@@ -341,9 +342,36 @@ than three, list the three that matter most. Neither may link a ticket.
 A placeholder or tag name in issue or comment text, such as `<slug>` or
 `<code>`, goes in backticks: GitHub drops an unknown tag and renders a
 real one. `lunamill ticket edit`, `comment`, and `open`,
-`lunamill pr comment`, and `lunamill follow-up` refuse a body that has one
-bare, and name it. A hook refuses the same in text sent to GitHub directly,
+`lunamill pr comment`, `lunamill follow-up`, and `lunamill corrections add`
+refuse a body that has one bare, and name it. A hook refuses the same in text sent to GitHub directly,
 as the `lunamill guard ticket-text` command describes.
+
+## Corrections
+
+When a person corrects a session, the session notes it, in the same turn
+and before it goes on:
+
+```bash
+lunamill corrections add N "WHAT I GOT WRONG"
+```
+
+It is a correction when the person says something it did, wrote, or
+proposed is wrong or more than they wanted, says they can't follow it,
+turns down everything it offered, or has to ask for something its last
+message should have said. Answering its question, asking for something
+new, or picking one of the options is not. Neither is a finding of the
+automated review.
+
+- **Say what the session got wrong,** in one sentence, starting with "I".
+  Never quote or name the person, and never put in a secret or anything
+  the ticket should not show: the note is as public as the ticket.
+- **When it is about a problem noted before,** add `--same-as K`, K being
+  that note's number. `lunamill corrections list N` prints them, also after
+  the conversation was shortened.
+- **With no ticket yet,** leave N out.
+- **When it prints `Stop here`,** do what it says.
+- An agent the session starts notes none. A session in the cloud notes
+  what the person's review it answers corrected.
 
 ## Changing the process
 

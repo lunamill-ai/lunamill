@@ -130,6 +130,20 @@ export const COMMANDS: Command[] = [
     reads: "machine",
     run: async (argv) => (await import("./follow-ups.mts")).run(argv),
   },
+  {
+    words: ["corrections", "add"],
+    args: '[N] [--same-as K] "WHAT"',
+    reads: "machine",
+    run: async (argv) =>
+      (await import("./corrections.mts")).run(["add", ...argv]),
+  },
+  {
+    words: ["corrections", "list"],
+    args: "[N]",
+    reads: "person",
+    run: async (argv) =>
+      (await import("./corrections.mts")).run(["list", ...argv]),
+  },
   ...PR_STEPS.map((s) => pr(s, PR_ARGS[s] ?? "N")),
   pr("wait-checks", "N"),
   {

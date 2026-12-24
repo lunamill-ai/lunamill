@@ -113,3 +113,12 @@ Lunamill SHALL behave as this line says: When an agent other than a reader, reco
 
 - **WHEN** an agent other than a reader, recorded as working for ticket N, stops
 - **THEN** its run is recorded in N's "Reviewers in this session" comment as a reviewer's run is today, so `lunamill status` lists it under N. A reader's run is not recorded there.
+
+### Requirement: A reader notes no correction
+
+Lunamill SHALL behave as the scenario below says, in the Spec line's own words.
+
+#### Scenario: A reader notes no correction
+
+- **WHEN** a `lunamill-ticket-reader` agent runs `lunamill corrections add`
+- **THEN** it is refused as any other write of its is. `lunamill corrections list` is let through.
