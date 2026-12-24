@@ -5,12 +5,17 @@
 // sent until the app has taken it, and only from when Lunamill first saw
 // the session.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import type { Stage } from "@lunamill-ai/telemetry";
 import { stretchesIn } from "../lib/active-time.mts";
-import { packageRoot } from "../lib/package-root.mts";
+import {
+  isSingleFile,
+  packageRoot,
+  packageVersion,
+} from "../lib/package-root.mts";
 import {
   clockPath,
   costStart,
@@ -342,7 +347,38 @@ export function filesOf(
 
 export type SendDeps = Partial<EmitDeps> & {
   read?: (path: string) => string;
+  /** Stands in for `runsReading()`, as another Lunamill's. */
+  reading?: string;
 };
+
+/** How this Lunamill reads a session's runs: its version as a single file,
+ * whose code changes only with it, and from a checkout, whose version is
+ * always the same, a hash of the module that reads them. The version when
+ * that cannot be read. */
+export function readingOf(o: {
+  singleFile: boolean;
+  version: () => string;
+  read: () => string;
+}): string {
+  if (o.singleFile) return o.version();
+  try {
+    return createHash("sha256").update(o.read()).digest("hex").slice(0, 16);
+  } catch {
+    return o.version();
+  }
+}
+
+let reading: string | undefined;
+
+/** This Lunamill's reading of runs, worked out once for the process. */
+export function runsReading(): string {
+  return (reading ??= readingOf({
+    singleFile: isSingleFile(),
+    version: packageVersion,
+    read: () =>
+      readFileSync(new URL("../lib/runs.mts", import.meta.url), "utf8"),
+  }));
+}
 
 /** Names the sessions its agents are sent as in the session's record, so
  * what the app takes of theirs is marked taken there. */
@@ -508,20 +544,31 @@ export async function endSession(
   if (locked === null) return;
   const sent = await sendSession(record, { env, windows, final: true }, deps);
   // Once the app has taken all of it, the sweep leaves it alone until its
-  // transcripts are written again.
+  // transcripts are written again, or runs are read differently.
   const after = readRecord(env, record.session);
-  if (after && sent.every((id) => after.taken.includes(id)))
-    writeRecord(env, { ...after, sweptAt: newestWrite(after, env) });
+  if (after && sent.every((id) => after.taken.includes(id))) {
+    const sweptAt = newestWrite(after, env);
+    const read = deps.reading ?? runsReading();
+    const kept = after.sweptAt === sweptAt ? (after.sweptWith ?? []) : [];
+    writeRecord(env, {
+      ...after,
+      sweptAt,
+      sweptWith: kept.includes(read) ? kept : [...kept, read],
+    });
+  }
 }
 
 /** Before a send of its own, sends for every other session on the machine
  * whose transcripts have been quiet for an hour, and forgets those whose
  * transcripts are gone or older than 30 days. A session it has swept since
- * it was last written is left alone. Never throws, prints nothing. */
+ * it was last written is left alone, unless `reread` is set and this
+ * Lunamill reads runs in a way that has not swept it: only `lunamill
+ * session-end` sets it, since it runs in the background. Never throws,
+ * prints nothing. */
 export async function sweep(
   env: Env,
   except: string | null,
-  deps: SendDeps & { now?: () => number } = {},
+  deps: SendDeps & { now?: () => number; reread?: boolean } = {},
 ): Promise<void> {
   if (!recording(env)) return;
   const now = (deps.now ?? Date.now)();
@@ -540,7 +587,12 @@ export async function sweep(
         continue;
       }
       if (now - newest <= HOUR) continue;
-      if (record.sweptAt === newest) continue;
+      if (
+        record.sweptAt === newest &&
+        (!deps.reread ||
+          record.sweptWith?.includes(deps.reading ?? runsReading()))
+      )
+        continue;
       await endSession(record, env, deps);
     } catch {
       continue;

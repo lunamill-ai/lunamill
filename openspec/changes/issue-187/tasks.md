@@ -2,19 +2,19 @@
 
 ## 1. Tests, the typecheck, and the build read the telemetry source (item 3)
 
-- [ ] 1.1 Write a test that fails while vitest resolves `@lunamill-ai/telemetry` elsewhere: import it by name and `../packages/telemetry/src/index.mts`, and expect `validateEvent` of one to be the other's. See it fail first, which it does with a `dist` of any age.
-- [ ] 1.2 Add the alias to `vitest.config.ts` and `paths` to `tsconfig.json`; the test of 1.1 and `tests/telemetry-session-fixture.test.ts` pass, and `npx tsc --noEmit` passes, in this worktree with the main checkout's stale `dist`.
+- [x] 1.1 Write a test that fails while vitest resolves `@lunamill-ai/telemetry` elsewhere: import it by name and `../packages/telemetry/src/index.mts`, and expect `validateEvent` of one to be the other's. See it fail first, which it does with a `dist` of any age.
+- [x] 1.2 Add the alias to `vitest.config.ts` and `paths` to `tsconfig.json`; the test of 1.1 and `tests/telemetry-session-fixture.test.ts` pass, and `npx tsc --noEmit` passes, in this worktree with the main checkout's stale `dist`.
 - [ ] 1.3 Remove the `tsc` step and its comment from `build()` in `scripts/build-binary.mts`. `npm run binary-check` passes where the machine has the Bun `.bun-version` names; elsewhere CI's run of it on the draft is the check, and the pull request says which.
 
 ## 2. The sweep re-reads after runs are read differently (item 2)
 
-- [ ] 2.1 In `tests/session-end.test.ts`, a session swept with another reading, transcripts unchanged: `session-end`'s sweep sends a `run.ended` at the new end, and nothing taken again, and the record then keeps both readings. Red first.
-- [ ] 2.2 The same session with this reading among those its record keeps is left alone, and the sweep a command makes before its send leaves it alone without it.
-- [ ] 2.3 A record with a `sweptAt` and no `sweptWith` is re-read by `session-end`'s sweep.
-- [ ] 2.4 A session whose transcripts were written since it was swept is swept as today, and its record then keeps this reading alone.
-- [ ] 2.5 The reading: the version when run as a single file, a hash that changes with the content of `runs.mts` from a checkout, and the version when the file cannot be read, each with what it reads stubbed.
-- [ ] 2.6 Add `runsReading`, `sweptWith`, and the option on `sweep`; 2.1 to 2.5 pass.
-- [ ] 2.7 `lunamill specs new 187`, and fold lines 12 to 15 into `telemetry-session-send`.
+- [x] 2.1 In `tests/session-end.test.ts`, a session swept with another reading, transcripts unchanged: `session-end`'s sweep sends a `run.ended` at the new end, and nothing taken again, and the record then keeps both readings. Red first.
+- [x] 2.2 The same session with this reading among those its record keeps is left alone, and the sweep a command makes before its send leaves it alone without it.
+- [x] 2.3 A record with a `sweptAt` and no `sweptWith` is re-read by `session-end`'s sweep.
+- [x] 2.4 A session whose transcripts were written since it was swept is swept as today, and its record then keeps this reading alone.
+- [x] 2.5 The reading: the version when run as a single file, a hash that changes with the content of `runs.mts` from a checkout, and the version when the file cannot be read, each with what it reads stubbed.
+- [x] 2.6 Add `runsReading`, `sweptWith`, and the option on `sweep`; 2.1 to 2.5 pass.
+- [x] 2.7 `lunamill specs new 187`, and fold lines 12 to 15 into `telemetry-session-send`.
 
 ## 3. The hook in a worktree session (item 1)
 

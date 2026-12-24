@@ -78,7 +78,9 @@ export async function main(d: Deps): Promise<number> {
   try {
     const record = await recordOf(d);
     if (!record) return 0;
-    await sweep(d.env, record.session, d.send);
+    // Only this sweep reads a session again after runs are read
+    // differently: it runs in the background, so no command waits on it.
+    await sweep(d.env, record.session, { ...d.send, reread: true });
     await endSession(record, d.env, { waitMs: 5000, ...d.send });
   } catch {
     // Nothing is shown, and the next command's sweep tries again.
