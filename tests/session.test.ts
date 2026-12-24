@@ -1,7 +1,6 @@
 // Whether a cloud session runs: is there work, and are its tokens set. The
 // work is asked first, with the workflow's own token, so a repository with
 // no build token gets no run that fails for want of one.
-import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -24,6 +23,7 @@ import {
   REPOSITORY,
   type PullSeed,
 } from "./memory-code-host.ts";
+import { lunamill } from "./in-process.ts";
 
 const NOTICE =
   "so no session ran. Builds in the cloud are off: lunamill init turns them on.";
@@ -190,8 +190,6 @@ describe("the repositories a run's token is for", () => {
   });
 });
 
-const CLI = join(import.meta.dirname, "..", "bin", "lunamill.js");
-
 // The lock names this checkout's own version, so the launcher runs this
 // checkout and downloads nothing.
 describe("lunamill session repositories, as the workflow's step runs it", () => {
@@ -204,25 +202,24 @@ describe("lunamill session repositories, as the workflow's step runs it", () => 
     "    settings: {}",
     "    files: {}",
   ];
-  function printed(lock: string | null) {
+  async function printed(lock: string | null) {
     const dir = mkdtempSync(join(tmpdir(), "lunamill-session-"));
     mkdirSync(join(dir, ".git"));
     if (lock !== null) {
       mkdirSync(join(dir, ".lunamill"));
       writeFileSync(join(dir, ".lunamill/config.lock"), lock);
     }
-    const r = spawnSync("node", [CLI, "session", "repositories"], {
+    const r = await lunamill(["session", "repositories"], {
       cwd: dir,
-      encoding: "utf8",
       env: { ...process.env, GITHUB_REPOSITORY: "acme/web" },
     });
     rmSync(dir, { recursive: true, force: true });
     return { code: r.status, out: r.stdout, err: r.stderr };
   }
 
-  it("prints the run's repository and the presets' the lock names, separated by commas", () => {
+  it("prints the run's repository and the presets' the lock names, separated by commas", async () => {
     expect(
-      printed(
+      await printed(
         [
           `version: ${version}`,
           "presets:",
@@ -236,19 +233,18 @@ describe("lunamill session repositories, as the workflow's step runs it", () => 
     ).toEqual({ code: 0, out: "web,lunamill-config\n", err: "" });
   });
 
-  it("prints the repository alone in a checkout with no lock", () => {
-    expect(printed(null)).toEqual({ code: 0, out: "web\n", err: "" });
+  it("prints the repository alone in a checkout with no lock", async () => {
+    expect(await printed(null)).toEqual({ code: 0, out: "web\n", err: "" });
   });
 });
 
 // The command itself, in this repository's checkout: a build's check asks
 // the code host nothing, so it runs with no network.
 describe("lunamill session ready, as the workflow's step runs it", () => {
-  function step(args: string[], env: Record<string, string>) {
+  async function step(args: string[], env: Record<string, string>) {
     const dir = mkdtempSync(join(tmpdir(), "lunamill-session-"));
     const output = join(dir, "output");
-    const r = spawnSync("node", [CLI, "session", ...args], {
-      encoding: "utf8",
+    const r = await lunamill(["session", ...args], {
       env: {
         ...process.env,
         GITHUB_EVENT_NAME: "workflow_dispatch",
@@ -269,26 +265,28 @@ describe("lunamill session ready, as the workflow's step runs it", () => {
     return { code: r.status, out: r.stdout, err: r.stderr, wrote };
   }
 
-  it("tells the next steps to run when both tokens are set", () => {
+  it("tells the next steps to run when both tokens are set", async () => {
     expect(
-      step(["ready", "build"], {
+      await step(["ready", "build"], {
         LUNAMILL_BUILD_TOKEN_SET: "true",
         LUNAMILL_CLAUDE_SET: "true",
       }),
     ).toMatchObject({ code: 0, wrote: "ran=true\n" });
   });
 
-  it("counts the organization's app's key as the build token", () => {
+  it("counts the organization's app's key as the build token", async () => {
     expect(
-      step(["ready", "build"], {
+      await step(["ready", "build"], {
         LUNAMILL_APP_KEY_SET: "true",
         LUNAMILL_CLAUDE_SET: "true",
       }),
     ).toMatchObject({ code: 0, out: "", wrote: "ran=true\n" });
   });
 
-  it("fails a build with no build token, and tells the next steps not to run", () => {
-    expect(step(["ready", "build"], { LUNAMILL_CLAUDE_SET: "true" })).toEqual({
+  it("fails a build with no build token, and tells the next steps not to run", async () => {
+    expect(
+      await step(["ready", "build"], { LUNAMILL_CLAUDE_SET: "true" }),
+    ).toEqual({
       code: 1,
       out: "::error::No build token: set the secret LUNAMILL_BUILD_TOKEN, or LUNAMILL_BOARD_TOKEN.\n",
       err: "",
@@ -296,8 +294,8 @@ describe("lunamill session ready, as the workflow's step runs it", () => {
     });
   });
 
-  it("exits 2 with its usage for a kind it does not know", () => {
-    expect(step(["ready", "nothing"], {})).toMatchObject({
+  it("exits 2 with its usage for a kind it does not know", async () => {
+    expect(await step(["ready", "nothing"], {})).toMatchObject({
       code: 2,
       err: "Usage: lunamill session ready build|review|answer|conflict|dependency ID [REVIEW]\n",
       wrote: "",

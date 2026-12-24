@@ -28,6 +28,7 @@ import {
   reviewWorkflow,
   type WorkflowOptions,
 } from "../src/workflow-files.mts";
+import { lunamill } from "./in-process.ts";
 
 type Step = {
   id?: string;
@@ -1705,15 +1706,13 @@ describe("the five jobs that run a session", () => {
     ["dependency", "dependency", "dependencies", "`lunamill-deps`"],
   ];
   const calling = Object.entries(jobs).filter(([, job]) => job.uses);
-  const REPOSITORY = new URL("..", import.meta.url).pathname;
   /** A command of lunamill's, or a module's call, run in an empty folder
    * with nothing signed in and no settings, so it reads no code host. */
-  const outside = (args: string[]) => {
+  const outside = async (args: string[]) => {
     const dir = mkdtempSync(join(tmpdir(), "factory-outside-"));
-    const r = spawnSync(process.execPath, args, {
+    const r = await lunamill(args, {
       cwd: dir,
       env: { PATH: "/usr/bin:/bin", HOME: dir },
-      encoding: "utf8",
     });
     return { status: r.status, said: r.stdout + r.stderr };
   };
@@ -1761,20 +1760,9 @@ describe("the five jobs that run a session", () => {
     boolean,
   ][])(
     "%s is a kind that `lunamill session ready` and `prepare` know: %s",
-    (kind, known) => {
-      const ready = outside([
-        join(REPOSITORY, "bin/lunamill.js"),
-        "session",
-        "ready",
-        kind,
-        "7",
-      ]);
-      const jobs = JSON.stringify(join(REPOSITORY, "src/session-jobs.mts"));
-      const prepare = outside([
-        "--input-type=module",
-        "-e",
-        `const { run } = await import(${jobs}); await run("prepare", ["${kind}", "7"]);`,
-      ]);
+    async (kind, known) => {
+      const ready = await outside(["session", "ready", kind, "7"]);
+      const prepare = await outside(["session", "prepare", kind, "7"]);
 
       expect(ready.status).toBe(known ? 1 : 2);
       for (const { said } of [ready, prepare]) {

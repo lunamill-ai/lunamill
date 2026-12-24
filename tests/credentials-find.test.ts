@@ -15,8 +15,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { modelOf } from "../src/approval-agent.mts";
 import { CREDENTIAL_NAME } from "../src/lib/refined-check.mts";
 import { hasNameIn } from "../src/ticket.mts";
+import { pathToFileURL } from "node:url";
+import { script } from "./in-process.ts";
 
-const SCRIPT = resolve("approval-policies/credentials/find.mts");
+const SCRIPT = pathToFileURL(
+  resolve("approval-policies/credentials/find.mts"),
+).href;
 
 let repo = "";
 let base = "";
@@ -56,7 +60,7 @@ const adds = (file: string, ...lines: string[]) =>
     ...lines.map((l) => `+${l}`),
   ].join("\n");
 
-const found = (
+const found = async (
   diff: string,
   files: {
     filename: string;
@@ -64,10 +68,9 @@ const found = (
     previous_filename?: string;
   }[] = [],
 ) => {
-  const r = spawnSync("node", [SCRIPT], {
+  const r = await script(SCRIPT, [], {
     cwd: repo,
     input: JSON.stringify({ base, files, diff }),
-    encoding: "utf8",
   });
   expect(r.status, r.stderr).toBe(0);
   return JSON.parse(r.stdout).findings as {
@@ -76,12 +79,14 @@ const found = (
     title: string;
   }[];
 };
-const titles = (...args: Parameters<typeof found>) =>
-  found(...args).map((f) => f.title);
+const titles = async (...args: Parameters<typeof found>) =>
+  (await found(...args)).map((f) => f.title);
 
 describe("the credentials policy's rule", () => {
-  it("finds a credential's name the repository doesn't have, on its line", () => {
-    expect(found(adds("src/b.ts", "x", "const k = env.STRIPE_KEY;"))).toEqual([
+  it("finds a credential's name the repository doesn't have, on its line", async () => {
+    expect(
+      await found(adds("src/b.ts", "x", "const k = env.STRIPE_KEY;")),
+    ).toEqual([
       { file: "src/b.ts", line: 2, title: "A new credential: STRIPE_KEY" },
     ]);
   });
@@ -94,25 +99,25 @@ describe("the credentials policy's rule", () => {
     "BASIC_AUTH",
     "AWS_CREDENTIALS",
     "GCP_CREDENTIAL",
-  ])("counts %s as a credential's name", (name) => {
-    expect(titles(adds("src/b.ts", name))).toEqual([
+  ])("counts %s as a credential's name", async (name) => {
+    expect(await titles(adds("src/b.ts", name))).toEqual([
       `A new credential: ${name}`,
     ]);
   });
 
   it.each(["COMPAT", "HOTKEY", "OAUTH", "apiKey", "GITHUB_TOKEN"])(
     "leaves %s alone",
-    (name) => {
-      expect(titles(adds("src/b.ts", name))).toEqual([]);
+    async (name) => {
+      expect(await titles(adds("src/b.ts", name))).toEqual([]);
     },
   );
 
-  it("leaves a name alone that the repository already has outside docs and tests", () => {
-    expect(titles(adds("src/b.ts", "EXISTING_TOKEN"))).toEqual([]);
+  it("leaves a name alone that the repository already has outside docs and tests", async () => {
+    expect(await titles(adds("src/b.ts", "EXISTING_TOKEN"))).toEqual([]);
   });
 
-  it("counts a name as new when the repository has it only in docs", () => {
-    expect(titles(adds("src/b.ts", "DOCS_ONLY_TOKEN"))).toEqual([
+  it("counts a name as new when the repository has it only in docs", async () => {
+    expect(await titles(adds("src/b.ts", "DOCS_ONLY_TOKEN"))).toEqual([
       "A new credential: DOCS_ONLY_TOKEN",
     ]);
   });
@@ -125,8 +130,8 @@ describe("the credentials policy's rule", () => {
     "openspec/specs/x/spec.md",
     "src/a.test.ts",
     "src/a.spec.ts",
-  ])("doesn't read %s", (file) => {
-    expect(titles(adds(file, "NEW_TOKEN"))).toEqual([]);
+  ])("doesn't read %s", async (file) => {
+    expect(await titles(adds(file, "NEW_TOKEN"))).toEqual([]);
   });
 
   it.each([
@@ -134,13 +139,15 @@ describe("the credentials policy's rule", () => {
     ["${{ secrets['DEPLOY_HOOK'] }}", "Passes a secret: DEPLOY_HOOK"],
     ["extra: ${{ toJSON(secrets) }}", "Passes every secret"],
     ["secrets: inherit", "Passes every secret"],
-  ])("finds a secret passed to a workflow as %s", (line, title) => {
-    expect(titles(adds(".github/workflows/ci.yml", line))).toContain(title);
+  ])("finds a secret passed to a workflow as %s", async (line, title) => {
+    expect(await titles(adds(".github/workflows/ci.yml", line))).toContain(
+      title,
+    );
   });
 
-  it("leaves the workflow's own GITHUB_TOKEN alone", () => {
+  it("leaves the workflow's own GITHUB_TOKEN alone", async () => {
     expect(
-      titles(
+      await titles(
         adds(".github/workflows/ci.yml", "token: ${{ secrets.GITHUB_TOKEN }}"),
       ),
     ).toEqual([]);
@@ -156,13 +163,17 @@ describe("the credentials policy's rule", () => {
     ["permissions: write-all", "Write access: write-all"],
     ["  'contents': write", "Write access: contents: write"],
     ['  "contents": "write"', "Write access: contents: write"],
-  ])("finds write access written as %s", (line, title) => {
-    expect(titles(adds(".github/workflows/ci.yml", line))).toEqual([title]);
+  ])("finds write access written as %s", async (line, title) => {
+    expect(await titles(adds(".github/workflows/ci.yml", line))).toEqual([
+      title,
+    ]);
   });
 
-  it("reads secrets and write access only in a workflow", () => {
+  it("reads secrets and write access only in a workflow", async () => {
     expect(
-      titles(adds("src/config.yml", "contents: write", "${{ secrets.X }}")),
+      await titles(
+        adds("src/config.yml", "contents: write", "${{ secrets.X }}"),
+      ),
     ).toEqual([]);
   });
 
@@ -173,21 +184,25 @@ describe("the credentials policy's rule", () => {
     "  - pull_request_target",
     '  "pull_request_target":',
     'on: [push, "pull_request_target"]',
-  ])("finds a pull_request_target trigger written as %s", (line) => {
-    expect(titles(adds(".github/workflows/ci.yml", line))).toEqual([
+  ])("finds a pull_request_target trigger written as %s", async (line) => {
+    expect(await titles(adds(".github/workflows/ci.yml", line))).toEqual([
       "A pull_request_target trigger",
     ]);
   });
 
-  it("doesn't read a trigger in a comment", () => {
+  it("doesn't read a trigger in a comment", async () => {
     expect(
-      titles(adds(".github/workflows/ci.yml", "# on: pull_request_target")),
+      await titles(
+        adds(".github/workflows/ci.yml", "# on: pull_request_target"),
+      ),
     ).toEqual([]);
   });
 
-  it("finds a workflow new to the repository, or moved into .github/workflows/, on line 1", () => {
+  it("finds a workflow new to the repository, or moved into .github/workflows/, on line 1", async () => {
     expect(
-      found("", [{ filename: ".github/workflows/new.yml", status: "added" }]),
+      await found("", [
+        { filename: ".github/workflows/new.yml", status: "added" },
+      ]),
     ).toEqual([
       {
         file: ".github/workflows/new.yml",
@@ -196,7 +211,7 @@ describe("the credentials policy's rule", () => {
       },
     ]);
     expect(
-      titles("", [
+      await titles("", [
         {
           filename: ".github/workflows/moved.yml",
           previous_filename: "ci/moved.yml",
@@ -206,17 +221,17 @@ describe("the credentials policy's rule", () => {
     ).toEqual(["A workflow new to the repository"]);
   });
 
-  it("reads an added line that starts with ++ as code, not as a file's header", () => {
+  it("reads an added line that starts with ++ as code, not as a file's header", async () => {
     expect(
-      found(adds("src/a.js", "++ i;", "process.env.DEPLOY_TOKEN;")),
+      await found(adds("src/a.js", "++ i;", "process.env.DEPLOY_TOKEN;")),
     ).toEqual([
       { file: "src/a.js", line: 2, title: "A new credential: DEPLOY_TOKEN" },
     ]);
   });
 
-  it("leaves a workflow renamed within .github/workflows/ alone", () => {
+  it("leaves a workflow renamed within .github/workflows/ alone", async () => {
     expect(
-      titles("", [
+      await titles("", [
         {
           filename: ".github/workflows/b.yml",
           previous_filename: ".github/workflows/a.yml",
@@ -226,9 +241,9 @@ describe("the credentials policy's rule", () => {
     ).toEqual([]);
   });
 
-  it("finds nothing in a one-sentence change to a docs page", () => {
+  it("finds nothing in a one-sentence change to a docs page", async () => {
     expect(
-      found(adds("README.md", "Lunamill reads every pull request.")),
+      await found(adds("README.md", "Lunamill reads every pull request.")),
     ).toEqual([]);
   });
 });
@@ -262,10 +277,13 @@ describe("the refined check's lookup", () => {
     "HOTKEY",
     "OAUTH",
     "apiKey",
-  ])("reads %s as a credential's name only when the rule does", (name) => {
-    const named = [...` ${name} `.matchAll(CREDENTIAL_NAME)].length > 0;
-    expect(titles(adds("src/b.ts", name)).length > 0).toBe(named);
-  });
+  ])(
+    "reads %s as a credential's name only when the rule does",
+    async (name) => {
+      const named = [...` ${name} `.matchAll(CREDENTIAL_NAME)].length > 0;
+      expect((await titles(adds("src/b.ts", name))).length > 0).toBe(named);
+    },
+  );
 
   it("finds a name the default branch has outside docs, and not one only in docs", () => {
     const has = hasNameIn(repo);
