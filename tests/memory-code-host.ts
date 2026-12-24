@@ -273,6 +273,13 @@ export function memoryCodeHost(
       called("makeCommit", branch, message);
       return `commit${nextId++}`;
     },
+    async commitTree({ message }) {
+      called("commitTree", message);
+      return `commit${nextId++}`;
+    },
+    async advance(branch, commit) {
+      called("advance", branch, commit);
+    },
     async newestRelease(repository) {
       called("newestRelease", repository);
       return options.releases?.[repository] ?? null;

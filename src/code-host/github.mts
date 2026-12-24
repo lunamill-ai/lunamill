@@ -673,6 +673,25 @@ export function githubCodeHost(o: {
     });
   };
 
+  /** Makes a branch at a commit, or moves the one there to it. */
+  const setBranch = async (
+    branch: string,
+    sha: string,
+    { force }: { force: boolean },
+  ) => {
+    try {
+      await t.rest("POST", `${API}/git/refs`, {
+        body: { ref: `refs/heads/${branch}`, sha },
+      });
+    } catch (error) {
+      // GitHub answers 422 for a rule that refuses the branch too.
+      if (!/Reference already exists/i.test(String(error))) throw error;
+      await t.rest("PATCH", `${API}/git/refs/heads/${branch}`, {
+        body: { sha, force },
+      });
+    }
+  };
+
   return {
     get: async (n) =>
       pullOf(
@@ -712,17 +731,17 @@ export function githubCodeHost(o: {
         );
       // An author or a committer here would leave the commit unsigned.
       const sha = await make("commits", { message, tree, parents: [parent] });
-      try {
-        await make("refs", { ref: `refs/heads/${branch}`, sha });
-      } catch (error) {
-        // GitHub answers 422 for a rule that refuses the branch too.
-        if (!/Reference already exists/i.test(String(error))) throw error;
-        await t.rest("PATCH", `${API}/git/refs/heads/${branch}`, {
-          body: { sha, force: true },
-        });
-      }
+      await setBranch(branch, sha, { force: true });
       return sha;
     },
+    async commitTree({ message, tree, parents }) {
+      // An author or a committer here would leave the commit unsigned.
+      const made = await t.rest<{ sha: string }>("POST", `${API}/git/commits`, {
+        body: { message, tree, parents },
+      });
+      return made.sha;
+    },
+    advance: (branch, commit) => setBranch(branch, commit, { force: false }),
     async close(pull) {
       await t.rest("PATCH", `${API}/pulls/${pull}`, {
         fields: { state: "closed" },
