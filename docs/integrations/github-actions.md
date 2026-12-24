@@ -132,9 +132,12 @@ App's key or the build token
 ### Who a cloud session acts as
 
 **With an organization's App,** each job makes a token from the App's key.
-A build's pull request and comments are the App's, and its commits name
-Claude as author and the App's bot, such as `lunamill-acme[bot]`, as
-committer. Where the App isn't installed,
+A build's pull request, comments, and commits are the App's, such as
+`lunamill-acme[bot]`, and each commit names Claude as co-author. GitHub
+signs the commits, so they show as "Verified" and pass a rule that
+requires signed commits, with nothing to turn on.
+
+Where the App isn't installed,
 [Prepare](../reference/glossary.md#prepare) fails:
 
 ```text
@@ -142,12 +145,12 @@ Lunamill's app for acme is not installed on acme/web. An owner of acme adds it: 
 ```
 
 **Without one,** it acts as the owner of `LUNAMILL_BUILD_TOKEN`, or
-`LUNAMILL_BOARD_TOKEN`, and its commits name Claude as author and that
-account as committer. For builds as an account of their own, store that
+`LUNAMILL_BOARD_TOKEN`. Its commits name Claude as author and that account
+as committer, and are unsigned. For builds as an account of their own, store that
 account's token.
 
-**Either way,** the build's commits are unsigned, but a squash merge's
-commit on your default branch is signed by GitHub. The review posts its
+**Either way,** a squash merge's commit on your default branch is signed by
+GitHub. The review posts its
 verdict with the workflow's own token, so a build can't pass its own
 review.
 

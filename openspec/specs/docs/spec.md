@@ -473,3 +473,12 @@ Lunamill SHALL behave as the scenario below says, in the Spec line's own words.
 
 - **WHEN** a reader opens a page "5. The docs pages that change" in issue #212 names
 - **THEN** it says what that list gives for it, and no page says a poller you host serves one repository only, or names `LUNAMILL_REPOSITORY`.
+
+### Requirement: The docs on a cloud build's commits
+
+Lunamill SHALL behave as this line says: When a reader opens the six pages under "The docs that change", each says what is given there, and no page says that a build's commits in an organization are unsigned, or that an organization has something to turn on for it.
+
+#### Scenario: The docs on a cloud build's commits
+
+- **WHEN** a reader opens the six pages under "The docs that change"
+- **THEN** each says what is given there, and no page says that a build's commits in an organization are unsigned, or that an organization has something to turn on for it.

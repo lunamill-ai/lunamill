@@ -32,9 +32,8 @@ Lunamill warns you in each token's last month
 [When the Claude token's year is up](../integrations/claude-code.md#when-the-claude-tokens-year-is-up)).
 
 **Who a run acts as, in an organization.** The app: a build's pull
-request and comments are from "Lunamill for acme", and its unsigned
-commits name the coding agent as author and the app's bot,
-`lunamill-acme[bot]`, as committer. The automated review posts as
+request, comments, and commits are from "Lunamill for acme", and each
+commit names the coding agent as co-author. The automated review posts as
 `github-actions`, so a build can't pass its own review.
 
 ## Secrets

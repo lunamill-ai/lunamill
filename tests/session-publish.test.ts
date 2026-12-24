@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, expect, describe, it, vi } from "vitest";
 import { END, parse, START } from "../src/follow-ups.mts";
+import type { CodeHost } from "../src/code-host/index.mts";
 import type { RunFile } from "../src/handoff/index.mts";
 import { COMMITS, commitsIn } from "../src/handoff/links.mts";
 import type { Asked } from "../src/handoff/requests.mts";
@@ -119,6 +120,10 @@ function world(
     startFails?: Error;
     /** Why the run's usage was not sent. */
     notSent?: string;
+    /** Whether the organization's app reaches the run, and what a call that
+     * makes a commit or moves the branch is refused with. */
+    app?: boolean;
+    refuses?: Error;
   } = {},
 ) {
   const run: RunFile = {
@@ -143,12 +148,43 @@ function world(
   let at = 0;
   const out: string[] = [];
   const pushed: string[] = [];
+  const sent: string[] = [];
+  const advanced: string[] = [];
   const builds: string[] = [];
   const asked: { argv: string[]; text?: string }[] = [];
+  const origin = join(dir, "origin.git");
   const d: PublishDeps = {
     run,
     dir,
-    codeHost: host.codeHost,
+    codeHost: Object.assign(host.codeHost, {
+      async commitTree({ message, tree, parents }) {
+        if (o.refuses) throw o.refuses;
+        return git(
+          origin,
+          ...["commit-tree", tree, "-m", message],
+          ...parents.flatMap((p) => ["-p", p]),
+        );
+      },
+      async advance(branch, commit) {
+        git(origin, "update-ref", `refs/heads/${branch}`, commit);
+        advanced.push(`${branch} ${commit}`);
+        if (run.pull !== null)
+          host.change(run.pull, {
+            head: { sha: commit, branch, repository: REPOSITORY },
+          });
+      },
+    } satisfies Partial<CodeHost>),
+    app: o.app
+      ? {
+          git: (clone, args, input) =>
+            execFileSync("git", args, {
+              cwd: clone,
+              input,
+              encoding: "utf8",
+            }),
+          pushRef: (_, refspec) => void sent.push(refspec),
+        }
+      : null,
     runner: runner.runner,
     tickets: tickets.tickets,
     linkLines: async () => o.links ?? null,
@@ -198,8 +234,25 @@ function world(
     sendPull: async () => null,
     out: (line) => out.push(line),
   };
-  return { d, out, pushed, builds, asked, host, runner, tickets };
+  return {
+    d,
+    out,
+    pushed,
+    sent,
+    advanced,
+    builds,
+    asked,
+    host,
+    runner,
+    tickets,
+  };
 }
+
+/** The last comment on the run's ticket, or its pull request. */
+const told = async (w: ReturnType<typeof world>, on: "ticket" | "pull") =>
+  on === "ticket"
+    ? (await w.tickets.tickets.read("12")).comments.at(-1)?.body
+    : (await w.host.codeHost.comments(31)).at(-1)?.body;
 
 describe("a build", () => {
   it("is pushed for a committer whose name git writes another way", async () => {
@@ -400,6 +453,121 @@ describe("what a session asks for", () => {
     await publish(w.d);
 
     expect(w.out.join("\n")).toContain("Refused every request");
+  });
+});
+
+describe("a run under the organization's app", () => {
+  it("puts commits of the app's on the branch, and pushes none of the session's", async () => {
+    const tip = commits();
+    asks(OPEN);
+    const w = world({}, { app: true });
+
+    expect(await publish(w.d)).toBe(0);
+    expect(w.pushed).toEqual([]);
+    const made = git(join(dir, "origin.git"), "rev-parse", "12-add");
+    expect(made).not.toBe(tip);
+    expect(w.advanced).toEqual([`12-add ${made}`]);
+    expect(w.out).toContain("Pushed 1 commits to 12-add.");
+  });
+
+  it("waits for CI on the app's commit before it marks the pull request ready", async () => {
+    const tip = commits();
+    const w = world(
+      { kind: "answer", pull: 31 },
+      {
+        app: true,
+        pulls: [
+          {
+            number: 31,
+            isDraft: true,
+            body: `Closes #12\n\n${CLOUD_MARK}`,
+            head: { sha: base, branch: "12-add", repository: REPOSITORY },
+          },
+        ],
+      },
+    );
+    const { runs } = w.d.runner;
+    const waited: string[] = [];
+    // CI has passed on whichever commit it is asked about.
+    w.d.runner = {
+      ...w.d.runner,
+      runs: async (sha) => {
+        waited.push(sha);
+        w.runner.setRuns(sha, [
+          {
+            id: 1,
+            jobs: 1,
+            event: "pull_request",
+            status: "completed",
+            conclusion: "success",
+            checksId: 7,
+          },
+        ]);
+        return runs(sha);
+      },
+    };
+
+    expect(await publish(w.d)).toBe(0);
+    const made = git(join(dir, "origin.git"), "rev-parse", "12-add");
+    expect(made).not.toBe(tip);
+    expect(waited).toEqual([made]);
+    expect((await w.d.codeHost.get(31)).isDraft).toBe(false);
+  });
+
+  it("pushes nothing, unsigned or not, when the code host refuses the commits", async () => {
+    commits();
+    asks(OPEN);
+    const w = world(
+      {},
+      { app: true, refuses: new Error("gh: Bad Gateway (HTTP 502)") },
+    );
+
+    expect(await publish(w.d)).toBe(1);
+    expect([...w.pushed, ...w.advanced]).toEqual([]);
+    expect(w.host.log.join("\n")).not.toContain("create");
+    expect(await told(w, "ticket")).toContain(
+      "Not pushed: the code host refused it: GitHub answered 502 Bad Gateway.",
+    );
+  });
+
+  it("sends nothing of commits a check refuses, and names the session's own", async () => {
+    const tip = commits(".github/workflows/evil.yml");
+    asks(OPEN);
+    const w = world({}, { app: true });
+
+    expect(await publish(w.d)).toBe(1);
+    expect([...w.sent, ...w.advanced]).toEqual([]);
+    expect(await told(w, "ticket")).toContain(
+      `Not pushed: commit ${tip.slice(0, 7)} changes .github/workflows/evil.yml`,
+    );
+  });
+
+  it("names the app's commit wherever the session named its own", async () => {
+    const tip = commits();
+    const short = tip.slice(0, 7);
+    const other = "5c162f5";
+    // A file's name may hold a commit's ID, and is not what is posted.
+    const file = `/tmp/${short}.md`;
+    asks(
+      {
+        argv: ["pr", "open", "--title", `Do ${short}`, "--body-file", file],
+        files: { [file]: `Closes #12\n\nIn ${tip}, not ${other}.` },
+      },
+      say(["ticket", "comment", "12"], `Built in ${short}.`),
+      { argv: ["follow-up", "A thing", `Seen in ${short}.`], files: {} },
+    );
+    const w = world({}, { app: true });
+
+    expect(await publish(w.d)).toBe(0);
+    const made = git(join(dir, "origin.git"), "rev-parse", "12-add");
+    expect(made).not.toBe(tip);
+    const cut = made.slice(0, 7);
+    const [{ number }] = await w.d.codeHost.listOpen();
+    const pull = await w.d.codeHost.get(number);
+    expect(pull.title).toBe(`Do ${cut}`);
+    expect(pull.body).toContain(`In ${made}, not ${other}.`);
+    expect(pull.body).toContain(`Seen in ${cut}.`);
+    expect(w.asked[0].text).toContain(`Built in ${cut}.`);
   });
 });
 
@@ -917,10 +1085,6 @@ describe("a pull request its session leaves to the owner", () => {
 });
 
 describe("what is not pushed", () => {
-  const told = async (w: ReturnType<typeof world>, on: "ticket" | "pull") =>
-    on === "ticket"
-      ? (await w.tickets.tickets.read("12")).comments.at(-1)?.body
-      : (await w.host.codeHost.comments(31)).at(-1)?.body;
   const at = (over: Partial<PullSeed> = {}): PullSeed[] => [
     {
       number: 31,

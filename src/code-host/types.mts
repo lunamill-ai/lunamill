@@ -167,6 +167,11 @@ export type CodeHost = {
    * moved to the commit, whatever it held. Rejects with FilesDifferError,
    * and makes neither, when the files it would hold are not `tree`'s. */
   makeCommit(commit: NewCommit): Promise<string>;
+  /** Makes a commit of files the code host already holds and gives its ID,
+   * on no branch. The code host signs it as it does `makeCommit`'s. */
+  commitTree(commit: TreeCommit): Promise<string>;
+  /** Makes a branch at a commit, or moves it there, forward only. */
+  advance(branch: string, commit: string): Promise<void>;
   /** Closes a pull request without merging it. */
   close(pull: number): Promise<void>;
   /** The tag of the newest release of a repository on this code host, as
@@ -388,6 +393,14 @@ export type NewCommit = {
   files: CommitFile[];
   /** The ID git gives the tree of the finished commit. */
   tree: string;
+};
+
+/** A commit for the code host to make of a tree it holds. */
+export type TreeCommit = {
+  message: string;
+  /** The ID of its tree, and of each commit it follows, in order. */
+  tree: string;
+  parents: string[];
 };
 
 /** Where a required status comes from: `runner`, the account the runner's

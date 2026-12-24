@@ -2272,6 +2272,11 @@ describe("a pull request's history", () => {
 });
 
 describe("a commit made on GitHub, which signs it", () => {
+  const callsOf = (gh: ReturnType<typeof recordingGh>) =>
+    gh.calls.map(({ line, input }) => [
+      line.replace(/^api (?:-X )?/, "").replace(/ --input .*/, ""),
+      input,
+    ]);
   const FILES = [
     { path: "bin/run.sh", mode: "100755", content: Buffer.from("#!/bin/sh\n") },
     { path: "logo.png", mode: "100644", content: Buffer.from([0xff, 0, 0xfe]) },
@@ -2300,11 +2305,7 @@ describe("a commit made on GitHub, which signs it", () => {
     });
     return {
       make: () => p.makeCommit(COMMIT),
-      calls: () =>
-        gh.calls.map(({ line, input }) => [
-          line.replace(/^api (?:-X )?/, "").replace(/ --input .*/, ""),
-          input,
-        ]),
+      calls: () => callsOf(gh),
     };
   };
 
@@ -2382,4 +2383,50 @@ describe("a commit made on GitHub, which signs it", () => {
       expect(calls().at(-1)![0]).toBe("POST repos/acme/widgets/git/refs");
     },
   );
+
+  const answering = (routes: [RegExp, unknown][]) => {
+    const gh = recordingGh(routes);
+    return {
+      gh,
+      host: githubCodeHost({
+        transport: ghTransport(gh.run),
+        repository: REPO,
+      }),
+      calls: () => callsOf(gh),
+    };
+  };
+
+  it("makes one of a tree GitHub holds, with each parent and no author", async () => {
+    const { host, calls } = answering([[/git\/commits/, { sha: "merge2" }]]);
+    const commit = {
+      message: "Merge main",
+      tree: "tree3",
+      parents: ["new1", "main1"],
+    };
+
+    expect(await host.commitTree(commit)).toBe("merge2");
+    expect(calls()).toEqual([["POST repos/acme/widgets/git/commits", commit]]);
+  });
+
+  it("moves a branch that is already there forward only", async () => {
+    const { host, calls } = answering([
+      [
+        /POST \S+git\/refs/,
+        new Error("gh: Reference already exists (HTTP 422)"),
+      ],
+      [/PATCH/, {}],
+    ]);
+
+    await host.advance("12-add", "new2");
+    expect(calls()).toEqual([
+      [
+        "POST repos/acme/widgets/git/refs",
+        { ref: "refs/heads/12-add", sha: "new2" },
+      ],
+      [
+        "PATCH repos/acme/widgets/git/refs/heads/12-add",
+        { sha: "new2", force: false },
+      ],
+    ]);
+  });
 });

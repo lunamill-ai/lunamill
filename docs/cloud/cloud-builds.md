@@ -68,8 +68,9 @@ an organization, it acts as the organization's app.
 - **An agent account,** one a team makes for builds, counts as an
   approver like anyone who can write, but a session never takes a
   comment Lunamill posted as an instruction.
-- **Its commits are never signed,** since no job that runs a session
-  holds a signing key.
+- **Its commits show as verified in an organization,** since the
+  organization's app makes them, and your code host signs what an app
+  makes. On your personal account they are unsigned.
 
 ### What a session can use
 
