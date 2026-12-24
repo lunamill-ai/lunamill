@@ -693,6 +693,49 @@ describe("the session-start hook in a worktree session", () => {
   });
 });
 
+describe("the docs of a worktree session", () => {
+  const page = () => readFileSync("docs/integrations/claude-code.md", "utf8");
+  /** A main checkout at /home/you/acme one commit behind origin/main,
+   * whose `git status --porcelain` prints `changes`. */
+  const behind =
+    (changes: string): Git =>
+    (args) => {
+      const asked = args.join(" ");
+      if (asked === "rev-list --count HEAD..origin/main")
+        return { ok: true, out: "1\n" };
+      if (asked === "branch --show-current") return { ok: true, out: "main\n" };
+      if (asked.startsWith("status --porcelain"))
+        return { ok: true, out: changes };
+      if (asked === "rev-list --count origin/main..HEAD")
+        return { ok: true, out: "0\n" };
+      return { ok: false, out: "" };
+    };
+  const linesOf = (changes: string) =>
+    mainCheckoutLine(
+      behind(changes),
+      () => ({ ok: true, error: "" }),
+      { remote: "origin", branch: "main" },
+      "/home/you/acme",
+    )!.lines.join("\n");
+
+  it("shows the lines the hook prints, in a section the session-start bullet links", () => {
+    expect(page()).toContain(`\`\`\`text\n${linesOf("")}\n\`\`\``);
+    expect(page()).toContain(
+      `\`\`\`text\n${linesOf(" M README.md\n")}\n\`\`\``,
+    );
+    expect(page()).toContain("### A session in a worktree");
+    expect(page()).toMatch(
+      /- \*\*When a session starts:\*\* shows unfinished branches[^]*?\(\[A session in a worktree\]\(#a-session-in-a-worktree\)\)\./,
+    );
+  });
+
+  it("describes lunamill session-start in the internal commands' table", () => {
+    expect(readFileSync("docs/reference/cli-internal.md", "utf8")).toMatch(
+      /\| `lunamill session-start` +\| A hook that shows unfinished branches and each ticket's state, and brings a worktree session's main checkout up to date +\|/,
+    );
+  });
+});
+
 describe("cwdOf", () => {
   it("reads the input's cwd, and nothing from input that has none", () => {
     expect(cwdOf(JSON.stringify({ cwd: "/home/you/wt" }))).toBe("/home/you/wt");
