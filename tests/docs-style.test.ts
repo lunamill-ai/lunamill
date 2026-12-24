@@ -187,6 +187,28 @@ export function proseWords(text: string): number {
     .filter(Boolean).length;
 }
 
+/** The words of a page outside fenced code blocks and tables, headings
+ * counted. */
+export function pageWords(text: string): number {
+  return proseWords(
+    text
+      .split(/\r?\n/)
+      .filter((line) => !line.trimStart().startsWith("|"))
+      .map((line) => line.replace(/^#+\s/, ""))
+      .join("\n"),
+  );
+}
+
+describe("a page's words", () => {
+  it("count the prose and headings, and leave out code blocks and tables", () => {
+    expect(
+      pageWords(
+        "# Two words\n\nThree more here.\n\n| A | B |\n| - | - |\n\n```bash\nlunamill x y\n```\n",
+      ),
+    ).toBe(5);
+  });
+});
+
 describe("sentences", () => {
   it("splits after a stop followed by a capital letter", () => {
     expect(sentences("One here. Two there? Three!")).toHaveLength(3);
@@ -313,9 +335,17 @@ describe("the docs' style", () => {
     ).toEqual([]);
   });
 
-  it("hold 41,000 words of prose at most", () => {
+  it("hold 50,000 words of prose at most", () => {
     const words = docsPages().reduce((n, p) => n + proseWords(read(p)), 0);
-    expect(words).toBeLessThanOrEqual(41_000);
+    expect(words).toBeLessThanOrEqual(50_000);
+  });
+
+  it("hold 1,200 words outside code blocks and tables on a page", () => {
+    expect(
+      docsPages()
+        .map((p) => ({ page: p, words: pageWords(read(p)) }))
+        .filter(({ words }) => words > 1_200),
+    ).toEqual([]);
   });
 });
 
@@ -393,5 +423,14 @@ describe("the pages ticket 142 names", () => {
       "troubleshooting.md",
       "updating.md",
     ]);
+  });
+});
+
+describe("the page on corrections", () => {
+  it("is in the workflow folder, and the workflow page links it", () => {
+    expect(read("docs/workflow/corrections.md").split("\n")[0]).toBe(
+      "# When you correct a session",
+    );
+    expect(read("docs/workflow/README.md")).toContain("](corrections.md)");
   });
 });

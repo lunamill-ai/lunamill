@@ -49,6 +49,8 @@ and only on the run's own ticket and pull request:
 - Reply to and resolve review threads, and ask for review again.
 - List a [follow-up](../workflow/follow-ups.md) in the pull request, from
   a build or an answer.
+- Note a [correction](../workflow/corrections.md), from a build or an
+  answer.
 - Open a ticket, from a Conflict or a Dependency run.
 
 Anything else, such as a label or a merge, is refused with the reason. A

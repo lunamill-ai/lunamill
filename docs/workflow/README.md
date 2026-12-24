@@ -36,4 +36,5 @@ turned on.
 
 A build that stops waits for you, and so does a refinement with questions
 for you. [See where things stand](status.md) shows what each ticket is
-waiting on.
+waiting on. When you correct a session, [it notes what was
+wrong](corrections.md).

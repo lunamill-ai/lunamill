@@ -43,6 +43,7 @@ ticket system would swallow. N is the ticket's key, such as `12`
 | `lunamill ticket cost N`                                    | Notes what this session has spent on N                                                                                                                                                                              |
 | `lunamill follow-up "TITLE" "WHAT IS WRONG"`                | Lists a [follow-up](../workflow/follow-ups.md) in this branch's pull request, three at most                                                                                                                         |
 | `lunamill pr follow-ups --event FILE`                       | Opens a ticket for each follow-up ticked when the pull request merged                                                                                                                                               |
+| `lunamill corrections add [N] [--same-as K] "WHAT"`         | Notes a [correction](../workflow/corrections.md) on N, or with no N on the ticket or pull request the session works on. Prints `Stop here` at the third about one problem in this session                           |
 
 A command that records something on a ticket then starts the
 [board sync](glossary.md#board-sync). When it can't, it says so and exits
