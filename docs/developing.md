@@ -159,6 +159,12 @@ copy of `packages/telemetry`, made by its `scripts/sync-telemetry.sh`, so a
 change to the schema is copied there too. The tests run with
 `LUNAMILL_TELEMETRY=off`, set in `vitest.config.ts`.
 
+A test has Vitest's 5 seconds, and most of a slow one is spent starting
+programs. Run a command with `lunamill()` from `tests/in-process.ts`, which
+gives what a real start would, and start the real one only to check the
+start itself. A repository every test in a file begins with goes through
+`builtOnce()` from `tests/built-once.ts`, which copies it for each test.
+
 It is laid out as a Claude Code plugin even though it is not delivered as
 one. That costs nothing, and it keeps the plugin's own tooling usable on the
 folder. The config is validated in code, and `settings.schema.json` is the

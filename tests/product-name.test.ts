@@ -32,7 +32,6 @@ const literals = (path: string) => {
     path,
     readFileSync(path, "utf8"),
     ts.ScriptTarget.Latest,
-    true,
   );
   const found: string[] = [];
   const visit = (node: ts.Node) => {
