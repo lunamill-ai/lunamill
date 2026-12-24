@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -850,5 +851,40 @@ describe("lunamill session-start, run as the hook runs it", () => {
       firstSeen: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
       taken: [],
     });
+  });
+
+  it("still says to run npm ci in a checkout with no dependencies installed", () => {
+    // A copy of Lunamill's own checkout before `npm ci`, so `yaml`, which
+    // making the record reads, cannot be found.
+    box = mkdtempSync(join(tmpdir(), "session-start-"));
+    const root = join(import.meta.dirname, "..");
+    for (const part of ["bin", "src", "package.json", "package-lock.json"])
+      cpSync(join(root, part), join(box, part), { recursive: true });
+    execFileSync("git", ["init", "-q"], { cwd: box });
+    const r = spawnSync(
+      "node",
+      [join(box, "bin", "lunamill.js"), "session-start"],
+      {
+        cwd: box,
+        encoding: "utf8",
+        input: JSON.stringify({ session_id: "s1" }),
+        env: {
+          PATH: process.env.PATH,
+          HOME: box,
+          CLAUDE_PROJECT_DIR: box,
+          XDG_CONFIG_HOME: join(box, "config"),
+          XDG_STATE_HOME: join(box, "state"),
+          XDG_CACHE_HOME: join(box, "cache"),
+          LUNAMILL_TELEMETRY: "0",
+          LUNAMILL_TELEMETRY_SPOOL: join(box, "spool"),
+        },
+      },
+    );
+
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain(
+      "Your installed dependencies are behind package-lock.json: run `npm ci`.",
+    );
   });
 });

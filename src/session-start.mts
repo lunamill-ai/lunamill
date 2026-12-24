@@ -319,7 +319,10 @@ export async function run(): Promise<number> {
     return 0;
   }
   const branch = branchDeps(dir);
-  const { recordOf, readInput } = await import("./session-end.mts");
+  // Read here, and the record's module inside `record`, whose failure is
+  // caught: it needs the dependencies, and the `npm ci` line is for a
+  // checkout without them.
+  const { readInput } = await import("./lib/hook-input.mts");
   const input = await readInput().catch(() => "");
   const code = await main({
     dir,
@@ -327,6 +330,7 @@ export async function run(): Promise<number> {
     branch,
     out: say.plainPrinter(),
     record: async () => {
+      const { recordOf } = await import("./session-end.mts");
       await recordOf({
         env: process.env,
         input,
