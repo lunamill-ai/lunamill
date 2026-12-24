@@ -444,10 +444,16 @@ describe("the session-start hook in a worktree session", () => {
     expect(text).toContain(
       `${leftAs(w.main, "its main has 1 commit origin/main lacks")}\n  To see them: git -C ${w.main} log origin/main..main`,
     );
+  });
+
+  it("counts more than one commit origin/main lacks in the plural", async () => {
+    const w = world();
+    g(w.main, "commit", "-q", "--allow-empty", "-m", "mine");
     g(w.main, "commit", "-q", "--allow-empty", "-m", "mine again");
-    expect((await hookIn(w.main, w.worktree)).text).toContain(
-      "its main has 2 commits origin/main lacks.",
-    );
+
+    const { text } = await hookIn(w.main, w.worktree);
+
+    expect(text).toContain("its main has 2 commits origin/main lacks.");
   });
 
   it("says git refused the fast-forward, with git's first line, and how to see why", async () => {

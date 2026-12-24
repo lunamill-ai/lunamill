@@ -634,6 +634,30 @@ describe("the sweep after runs are read differently", () => {
   });
 });
 
+describe("the readings a record keeps", () => {
+  const stored = (sweptWith: unknown) => {
+    mkdirSync(recordsDir(env), { recursive: true });
+    writeFileSync(
+      join(recordsDir(env), "raw.json"),
+      JSON.stringify({
+        session: "raw",
+        firstSeen: "2026-11-29T12:00:00.000Z",
+        taken: [],
+        sweptWith,
+      }),
+    );
+    return readRecord(env, "raw")!.sweptWith;
+  };
+
+  it("reads anything but a list as none", () => {
+    expect(stored("0.1.31")).toBeUndefined();
+  });
+
+  it("keeps only the readings in a list", () => {
+    expect(stored(["0.1.31", 3, null])).toEqual(["0.1.31"]);
+  });
+});
+
 describe("the reading of runs", () => {
   const read = () => "export const runs = 1;";
 
