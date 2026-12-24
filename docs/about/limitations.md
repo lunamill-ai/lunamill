@@ -51,8 +51,9 @@ comes from one tool is on that tool's page under
   under [`cloud.allowed-hosts`](../reference/config/cloud.md#cloudallowed-hosts), with no
   Docker and no Git LFS
   ([What a session can use](../cloud/cloud-builds.md#what-a-session-can-use)).
-- **Its commits aren't signed,** so a repository that requires signed
-  commits on every branch can't use builds in the cloud.
+- **On your personal account, a build's commits aren't signed,** so a
+  repository that requires signed commits can't merge its pull request
+  until you sign them yourself.
 - **In a public repository, anyone signed in to the code host can download
   what a run read,** including the ticket, for a day. Leave builds in the
   cloud off there if your tickets or a preset you follow are private.
