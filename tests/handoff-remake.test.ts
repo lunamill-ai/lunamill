@@ -148,6 +148,11 @@ describe("a session's commits made again", () => {
       `Add it\n\nWhy.\n\nRefs: #12\n${TRAILER}`,
     ],
     [
+      "a line of dashes",
+      "Add it\n\nOne part.\n---\nAnother.",
+      `Add it\n\nOne part.\n---\nAnother.\n\n${TRAILER}`,
+    ],
+    [
       "the line already, in another case",
       "Add it\n\nCo-Authored-By: Claude <noreply@anthropic.com>",
       "Add it\n\nCo-Authored-By: Claude <noreply@anthropic.com>",

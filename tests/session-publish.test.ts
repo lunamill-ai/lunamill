@@ -456,7 +456,7 @@ describe("what a session asks for", () => {
   });
 });
 
-describe("a build under the organization's app", () => {
+describe("a run under the organization's app", () => {
   it("puts commits of the app's on the branch, and pushes none of the session's", async () => {
     const tip = commits();
     asks(OPEN);
@@ -470,7 +470,7 @@ describe("a build under the organization's app", () => {
     expect(w.out).toContain("Pushed 1 commits to 12-add.");
   });
 
-  it("waits for CI on the app's commit, and marks its pull request ready", async () => {
+  it("waits for CI on the app's commit before it marks the pull request ready", async () => {
     const tip = commits();
     const w = world(
       { kind: "answer", pull: 31 },

@@ -54,6 +54,7 @@ import {
   nextRepository,
   reviewCost,
   publish,
+  type AppGit,
   type PublishDeps,
 } from "./session-publish.mts";
 import { COMMITS, commitsIn } from "./handoff/links.mts";
@@ -446,9 +447,23 @@ export function publishPrDeps(deps: PrDeps): PrDeps {
   return { ...deps, env: { ...deps.env, LUNAMILL_TELEMETRY: "off" } };
 }
 
-/** Whether the job signs in as an organization's app. */
-export const actsAsApp = (env: Env) =>
-  Boolean(env[APP_CLIENT_ID] && env[APP_KEY]);
+/** Pushes one refspec from a clone, past any hook. */
+const pushTo = (clone: string, url: string, refspec: string) =>
+  void git(clone, [
+    ...["-c", "core.hooksPath=/dev/null", "push", "-q"],
+    url,
+    refspec,
+  ]);
+
+/** What Publish makes commits again with, or null where the job does not
+ * sign in as an organization's app. */
+export const appGit = (env: Env, url: () => string): AppGit | null =>
+  env[APP_CLIENT_ID] && env[APP_KEY]
+    ? {
+        git: (clone, args, input) => git(clone, args, {}, input),
+        pushRef: (clone, refspec) => pushTo(clone, url(), refspec),
+      }
+    : null;
 
 async function publishDeps(env: Env): Promise<PublishDeps> {
   const w = await world(env);
@@ -456,12 +471,7 @@ async function publishDeps(env: Env): Promise<PublishDeps> {
   const run = JSON.parse(
     readFileSync(join(dir, "in/run.json"), "utf8"),
   ) as RunFile;
-  const pushRef = (clone: string, refspec: string) =>
-    void git(clone, [
-      ...["-c", "core.hooksPath=/dev/null", "push", "-q"],
-      w.codeHost.remote(w.repository).url,
-      refspec,
-    ]);
+  const url = () => w.codeHost.remote(w.repository).url;
   return {
     ...w,
     run,
@@ -485,10 +495,8 @@ async function publishDeps(env: Env): Promise<PublishDeps> {
       return clone;
     },
     push: (clone, commit, branch) =>
-      pushRef(clone, `${commit}:refs/heads/${branch}`),
-    app: actsAsApp(env)
-      ? { git: (clone, args, input) => git(clone, args, {}, input), pushRef }
-      : null,
+      pushTo(clone, url(), `${commit}:refs/heads/${branch}`),
+    app: appGit(env, url),
     claimed: async () =>
       run.ticket !== null &&
       run.claim !== null &&

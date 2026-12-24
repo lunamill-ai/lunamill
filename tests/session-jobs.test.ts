@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  actsAsApp,
+  appGit,
   archiveOf,
   isJob,
   ownerKindOf,
@@ -35,23 +35,51 @@ const line = (value: unknown) => shown(JSON.stringify(value));
 const said = (...content: object[]) =>
   line({ type: "assistant", message: { content } });
 
-describe("whether Publish acts as an organization's app", () => {
+describe("the git Publish makes commits again with", () => {
   const LUNAMILL_APP_CLIENT_ID = "Iv1.a";
   const LUNAMILL_APP_PRIVATE_KEY = "key";
-
-  it("is so with both the app's client ID and its key", () => {
-    expect(
-      actsAsApp({ LUNAMILL_APP_CLIENT_ID, LUNAMILL_APP_PRIVATE_KEY }),
-    ).toBe(true);
-  });
+  const APP = { LUNAMILL_APP_CLIENT_ID, LUNAMILL_APP_PRIVATE_KEY };
 
   // The workflow passes a secret or a variable that is not set as "".
   it.each([
     { LUNAMILL_APP_CLIENT_ID, LUNAMILL_APP_PRIVATE_KEY: "" },
     { LUNAMILL_APP_CLIENT_ID: "", LUNAMILL_APP_PRIVATE_KEY },
     {},
-  ])("is not with %j", (env) => {
-    expect(actsAsApp(env)).toBe(false);
+  ])("is none without the app, as with %j", (env) => {
+    expect(appGit(env, () => "")).toBeNull();
+  });
+
+  describe("under the app", () => {
+    let dir = "";
+    const host = () => join(dir, "host.git");
+    const run = (...args: string[]) =>
+      execFileSync("git", args, { encoding: "utf8" }).trim();
+    beforeEach(() => {
+      dir = mkdtempSync(join(tmpdir(), "app-git-"));
+      run("init", "-q", "--bare", host());
+      run("init", "-q", "--bare", join(dir, "clone.git"));
+    });
+    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+    it("gives a command its text", () => {
+      const app = appGit(APP, host)!;
+      expect(
+        app.git(dir, ["interpret-trailers", "--trailer", "A: b"], "Add it\n"),
+      ).toBe("Add it\n\nA: b\n");
+    });
+
+    it("sends a ref to the code host, and removes it", () => {
+      const app = appGit(APP, host)!;
+      const clone = join(dir, "clone.git");
+      const tree = app.git(clone, ["mktree"], "").trim();
+      const refs = () =>
+        run("-C", host(), "for-each-ref", "--format=%(refname)");
+
+      app.pushRef(clone, `${tree}:refs/lunamill/a`);
+      expect(refs()).toBe("refs/lunamill/a");
+      app.pushRef(clone, ":refs/lunamill/a");
+      expect(refs()).toBe("");
+    });
   });
 });
 

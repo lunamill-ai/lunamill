@@ -2272,6 +2272,11 @@ describe("a pull request's history", () => {
 });
 
 describe("a commit made on GitHub, which signs it", () => {
+  const callsOf = (gh: ReturnType<typeof recordingGh>) =>
+    gh.calls.map(({ line, input }) => [
+      line.replace(/^api (?:-X )?/, "").replace(/ --input .*/, ""),
+      input,
+    ]);
   const FILES = [
     { path: "bin/run.sh", mode: "100755", content: Buffer.from("#!/bin/sh\n") },
     { path: "logo.png", mode: "100644", content: Buffer.from([0xff, 0, 0xfe]) },
@@ -2300,11 +2305,7 @@ describe("a commit made on GitHub, which signs it", () => {
     });
     return {
       make: () => p.makeCommit(COMMIT),
-      calls: () =>
-        gh.calls.map(({ line, input }) => [
-          line.replace(/^api (?:-X )?/, "").replace(/ --input .*/, ""),
-          input,
-        ]),
+      calls: () => callsOf(gh),
     };
   };
 
@@ -2383,7 +2384,7 @@ describe("a commit made on GitHub, which signs it", () => {
     },
   );
 
-  const p = (routes: [RegExp, unknown][]) => {
+  const answering = (routes: [RegExp, unknown][]) => {
     const gh = recordingGh(routes);
     return {
       gh,
@@ -2391,16 +2392,12 @@ describe("a commit made on GitHub, which signs it", () => {
         transport: ghTransport(gh.run),
         repository: REPO,
       }),
-      calls: () =>
-        gh.calls.map(({ line, input }) => [
-          line.replace(/^api (?:-X )?/, "").replace(/ --input .*/, ""),
-          input,
-        ]),
+      calls: () => callsOf(gh),
     };
   };
 
   it("makes one of a tree GitHub holds, with each parent and no author", async () => {
-    const { host, calls } = p([[/git\/commits/, { sha: "merge2" }]]);
+    const { host, calls } = answering([[/git\/commits/, { sha: "merge2" }]]);
     const commit = {
       message: "Merge main",
       tree: "tree3",
@@ -2412,7 +2409,7 @@ describe("a commit made on GitHub, which signs it", () => {
   });
 
   it("moves a branch that is already there forward only", async () => {
-    const { host, calls } = p([
+    const { host, calls } = answering([
       [
         /POST \S+git\/refs/,
         new Error("gh: Reference already exists (HTTP 422)"),
