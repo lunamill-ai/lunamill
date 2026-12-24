@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  actsAsApp,
   archiveOf,
   isJob,
   ownerKindOf,
@@ -33,6 +34,26 @@ import { memoryTickets } from "./memory-tickets";
 const line = (value: unknown) => shown(JSON.stringify(value));
 const said = (...content: object[]) =>
   line({ type: "assistant", message: { content } });
+
+describe("whether Publish acts as an organization's app", () => {
+  const LUNAMILL_APP_CLIENT_ID = "Iv1.a";
+  const LUNAMILL_APP_PRIVATE_KEY = "key";
+
+  it("is so with both the app's client ID and its key", () => {
+    expect(
+      actsAsApp({ LUNAMILL_APP_CLIENT_ID, LUNAMILL_APP_PRIVATE_KEY }),
+    ).toBe(true);
+  });
+
+  // The workflow passes a secret or a variable that is not set as "".
+  it.each([
+    { LUNAMILL_APP_CLIENT_ID, LUNAMILL_APP_PRIVATE_KEY: "" },
+    { LUNAMILL_APP_CLIENT_ID: "", LUNAMILL_APP_PRIVATE_KEY },
+    {},
+  ])("is not with %j", (env) => {
+    expect(actsAsApp(env)).toBe(false);
+  });
+});
 
 describe("what the log shows of the agent", () => {
   it("is each thing it says and each tool it runs, in order, one line each", () => {

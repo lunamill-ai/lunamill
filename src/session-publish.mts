@@ -23,6 +23,7 @@ import { nextToBuild, sameRepository } from "./lib/repositories.mts";
 import { list as listFollowUp } from "./follow-ups.mts";
 import { checkBundle, type BundleAnswer } from "./handoff/bundle.mts";
 import type { RunFile } from "./handoff/index.mts";
+import { remake, withNewIds, type NewIds } from "./handoff/remake.mts";
 import { commitsFault, textFault, type Commit } from "./handoff/links.mts";
 import {
   allow,
@@ -48,6 +49,7 @@ import {
 } from "./pr.mts";
 import type { Runner } from "./runner/index.mts";
 import * as say from "./lib/output.mts";
+import { answerOf } from "./tickets/transport.mts";
 import type { Tickets } from "./tickets/types.mts";
 
 /** Marks a pull request a build in the cloud opened, whose answers start by
@@ -78,6 +80,13 @@ const START_MS = 10 * 60 * 1000;
 const SIGN_IN_MS = 45 * 60 * 1000;
 const POLL_MS = 15 * 1000;
 
+/** Git in the clone of a run under the organization's app. */
+export type AppGit = {
+  git(clone: string, args: string[], input?: string): string;
+  /** Pushes one refspec, and throws in the code host's words. */
+  pushRef(clone: string, refspec: string): void;
+};
+
 export type PublishDeps = {
   run: RunFile;
   /** The folder the session's job handed over. */
@@ -93,6 +102,9 @@ export type PublishDeps = {
   /** Pushes a commit from the clone to a branch, forward only, and throws
    * in the code host's words. */
   push(clone: string, commit: string, branch: string): void;
+  /** What makes the commits again as the organization's app, or null where
+   * no app reaches this run, and a person's token pushes them. */
+  app: AppGit | null;
   /** How the session's job ended. */
   session: string;
   /** Whether the claim this run made is still the ticket's. */
@@ -388,12 +400,57 @@ export async function nextAnswer(d: PublishDeps, pull: number): Promise<void> {
   d.out(`Started an answer to #${pull}.`);
 }
 
+/** Puts the session's commits on the run's branch, made again as the app
+ * where one reaches the run, and gives the newest one there. */
+async function toBranch(
+  d: PublishDeps,
+  clone: string,
+  tip: string,
+): Promise<{ tip: string; ids: NewIds }> {
+  const { app, run } = d;
+  if (app === null) {
+    d.push(clone, tip, run.branch);
+    return { tip, ids: new Map() };
+  }
+  try {
+    return await remake({
+      codeHost: d.codeHost,
+      git: (args, input) => app.git(clone, args, input),
+      pushRef: (refspec) => app.pushRef(clone, refspec),
+      tip,
+      base: run.base,
+      defaultBranch: run.defaultBranch,
+      branch: run.branch,
+      sleep: d.sleep,
+      out: d.out,
+    });
+  } catch (error) {
+    throw new Error(answerOf(error), { cause: error });
+  }
+}
+
+/** The request with the new ID of each commit its words name. A file's name
+ * stays as it is, since the command finds the file by it. */
+function named(asked: Asked, ids: NewIds): Asked {
+  return {
+    argv: asked.argv.map((word) =>
+      Object.hasOwn(asked.files, word) ? word : withNewIds(word, ids),
+    ),
+    files: Object.fromEntries(
+      Object.entries(asked.files).map(([path, text]) => [
+        path,
+        withNewIds(text, ids),
+      ]),
+    ),
+  };
+}
+
 /** The commits, pushed, or null when there are none or they are refused. */
 async function pushed(
   d: PublishDeps,
   asked: Asked[],
   mine: ThisRun,
-): Promise<{ tip: string | null; refused: boolean }> {
+): Promise<{ tip: string | null; refused: boolean; ids?: NewIds }> {
   const none = { tip: null, refused: false };
   if (!existsSync(join(d.dir, "out/build.bundle"))) {
     if (!endedFile(d)?.dropped.includes("build.bundle")) return none;
@@ -410,9 +467,9 @@ async function pushed(
     if ("refused" in answer) why = answer.refused;
     else
       try {
-        d.push(clone, answer.tip, d.run.branch);
+        const there = await toBranch(d, clone, answer.tip);
         d.out(`Pushed ${answer.commits} commits to ${d.run.branch}.`);
-        return { tip: answer.tip, refused: false };
+        return { ...there, refused: false };
       } catch (error) {
         why = `the code host refused it: ${(error as Error).message}`;
       }
@@ -491,7 +548,8 @@ export async function publish(d: PublishDeps): Promise<number> {
     base: run.base,
     opened: await openedBefore(d),
   };
-  const { tip, refused } = await pushed(d, asked, mine);
+  const { tip, refused, ids } = await pushed(d, asked, mine);
+  if (ids) asked = asked.map((one) => named(one, ids));
   // What it says of commits that were not pushed is not true, so only what
   // stands without them is done.
   // A correction is true whether or not the commits went.

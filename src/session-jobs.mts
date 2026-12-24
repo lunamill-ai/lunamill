@@ -70,7 +70,7 @@ import { openTickets } from "./tickets/index.mts";
 import * as say from "./lib/output.mts";
 import { readEither } from "./lib/old-layout.mts";
 import { REFUSAL } from "./agent/claude-code.mts";
-import { AGENT_KEY, AGENT_TOKEN } from "./parts.mts";
+import { AGENT_KEY, AGENT_TOKEN, APP_CLIENT_ID, APP_KEY } from "./parts.mts";
 
 type Env = Record<string, string | undefined>;
 
@@ -95,9 +95,11 @@ function git(
   cwd: string,
   args: string[],
   extra: Record<string, string> = {},
+  input?: string,
 ): string {
   const r = spawnSync("git", args, {
     cwd,
+    input,
     encoding: "utf8",
     maxBuffer: 256 << 20,
     env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...extra },
@@ -444,12 +446,22 @@ export function publishPrDeps(deps: PrDeps): PrDeps {
   return { ...deps, env: { ...deps.env, LUNAMILL_TELEMETRY: "off" } };
 }
 
+/** Whether the job signs in as an organization's app. */
+export const actsAsApp = (env: Env) =>
+  Boolean(env[APP_CLIENT_ID] && env[APP_KEY]);
+
 async function publishDeps(env: Env): Promise<PublishDeps> {
   const w = await world(env);
   const dir = folder(env);
   const run = JSON.parse(
     readFileSync(join(dir, "in/run.json"), "utf8"),
   ) as RunFile;
+  const pushRef = (clone: string, refspec: string) =>
+    void git(clone, [
+      ...["-c", "core.hooksPath=/dev/null", "push", "-q"],
+      w.codeHost.remote(w.repository).url,
+      refspec,
+    ]);
   return {
     ...w,
     run,
@@ -473,14 +485,10 @@ async function publishDeps(env: Env): Promise<PublishDeps> {
       return clone;
     },
     push: (clone, commit, branch) =>
-      void git(clone, [
-        "-c",
-        "core.hooksPath=/dev/null",
-        "push",
-        "-q",
-        w.codeHost.remote(w.repository).url,
-        `${commit}:refs/heads/${branch}`,
-      ]),
+      pushRef(clone, `${commit}:refs/heads/${branch}`),
+    app: actsAsApp(env)
+      ? { git: (clone, args, input) => git(clone, args, {}, input), pushRef }
+      : null,
     claimed: async () =>
       run.ticket !== null &&
       run.claim !== null &&
