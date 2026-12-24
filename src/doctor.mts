@@ -88,12 +88,14 @@ export type DoctorDeps = {
   /** The version the lock names, or null for none; Lunamill's newest
    * release, asked for only when it is needed; whether the repository
    * is Lunamill's own, which runs its source; the checkout
-   * LUNAMILL_SOURCE names, where that is what runs; and the release
-   * installed on the machine, or null run from source. */
+   * LUNAMILL_SOURCE names, where that is what runs; the version of the
+   * copy that runs; and the release installed on the machine, or null run
+   * from source. */
   factory: () => Promise<{
     named: string | null;
     own: boolean;
     source: string | null;
+    running: string;
     installed: string | null;
     newest: () => Promise<string>;
   }>;
@@ -132,28 +134,41 @@ export async function checks(d: DoctorDeps): Promise<Check[]> {
   }
   out.push({ state: "pass", text: "The config is valid" });
 
-  let differ: string[] | string;
-  try {
-    differ = await d.outOfStep(s);
-  } catch (e) {
-    if (!(e instanceof NoDefaultBranch)) throw e;
-    // The check's line has a mark of its own.
-    differ = e.message.replace(/^✗ /, "");
-  }
-  out.push(
-    differ.length === 0
-      ? { state: "pass", text: "Lunamill's files match the config" }
-      : {
-          state: "fail",
-          text: "Lunamill's files match the config",
-          fix:
-            typeof differ === "string"
-              ? differ
-              : `${differ.length} differ. ${SYNC}`,
-        },
-  );
-
   const factory = await d.factory();
+  // Another version than the lock's writes its own version, and its own
+  // copies, so a comparison with it would report faults that are not.
+  if (
+    !factory.own &&
+    factory.named !== null &&
+    factory.running !== factory.named
+  )
+    out.push({
+      state: "unknown",
+      text: `Lunamill's files are not compared with the config: ${factory.source !== null ? "LUNAMILL_SOURCE" : "LUNAMILL_VERSION"} runs Lunamill ${factory.running}, and the lock names ${factory.named}. Run lunamill doctor without it to compare them`,
+    });
+  else {
+    let differ: string[] | string;
+    try {
+      differ = await d.outOfStep(s);
+    } catch (e) {
+      if (!(e instanceof NoDefaultBranch)) throw e;
+      // The check's line has a mark of its own.
+      differ = e.message.replace(/^✗ /, "");
+    }
+    out.push(
+      differ.length === 0
+        ? { state: "pass", text: "Lunamill's files match the config" }
+        : {
+            state: "fail",
+            text: "Lunamill's files match the config",
+            fix:
+              typeof differ === "string"
+                ? differ
+                : `${differ.length} differ. ${SYNC}`,
+          },
+    );
+  }
+
   let asked: Promise<string> | undefined;
   const newestRelease = () => (asked ??= factory.newest());
   if (factory.source !== null)
@@ -990,7 +1005,7 @@ export function doctorDeps(root = repoRoot()): DoctorDeps {
     factory: async () => {
       const manifest = JSON.parse(
         readFileSync(join(PACKAGE, "package.json"), "utf8"),
-      ) as { name: string };
+      ) as { name: string; version: string };
       const named = lockedVersion(
         existsSync(join(root, LOCK))
           ? readFileSync(join(root, LOCK), "utf8")
@@ -1003,6 +1018,7 @@ export function doctorDeps(root = repoRoot()): DoctorDeps {
         source: process.env.LUNAMILL_SOURCE
           ? fromHome(process.env.LUNAMILL_SOURCE, homedir())
           : null,
+        running: manifest.version,
         installed: machineVersion(),
         newest: async () => {
           const s = await loadSettings();

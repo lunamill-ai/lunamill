@@ -199,12 +199,14 @@ step. In this repository, `npm ci` and then `node bin/lunamill.js`, or the
 To run a checkout's source in any other repository, ahead of the version
 its lock names, set `LUNAMILL_SOURCE` to the checkout's folder. Claude
 Code's hooks inherit it from the terminal the session starts in, and
-`lunamill doctor` says so:
+`lunamill doctor` says so. It does not compare Lunamill's files with the
+config then, since the checkout writes its own version into them:
 
 ```console
 $ export LUNAMILL_SOURCE=~/code/lunamill
 $ cd ~/code/web && lunamill doctor
 ...
+? Lunamill's files are not compared with the config: LUNAMILL_SOURCE runs Lunamill 0.0.0-development, and the lock names 0.2.4. Run lunamill doctor without it to compare them
 ✓ Lunamill runs from the source in ~/code/lunamill, by LUNAMILL_SOURCE
 ```
 

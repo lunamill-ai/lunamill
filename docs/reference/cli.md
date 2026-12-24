@@ -78,6 +78,9 @@ that says when.
 **One command at another version:** put `LUNAMILL_VERSION` before it, such
 as `LUNAMILL_VERSION=0.3.0 lunamill init`, whatever the repository's lock
 names ([Which version runs](../get-started/install.md#which-version-runs)).
+`lunamill doctor` run this way does not compare Lunamill's files with the
+config, since that version writes its own version into them: run it
+without the variable to compare them.
 Downloaded versions are kept in `$XDG_CACHE_HOME/lunamill/` when that is
 set, and in `~/.cache/lunamill/` otherwise.
 

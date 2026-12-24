@@ -90,6 +90,8 @@ function doctor(o: {
   own?: boolean;
   /** The checkout LUNAMILL_SOURCE names, where it is what runs. */
   source?: string;
+  /** The version of the copy that runs; the lock's unless given. */
+  running?: string;
   /** The release installed on the machine; none unless given, as run from
    * source. */
   installed?: string;
@@ -218,6 +220,7 @@ function doctor(o: {
         named,
         own: o.own ?? false,
         source: o.source ?? null,
+        running: o.running ?? named ?? "0.2.0",
         installed: o.installed ?? null,
         newest: async () => {
           asked++;
@@ -943,6 +946,46 @@ describe("lunamill doctor", () => {
     await run();
     expect(out.filter((l) => l.includes("This machine's"))).toEqual([]);
     expect(asked()).toBe(0);
+  });
+
+  it("does not compare the files when LUNAMILL_VERSION runs another version than the lock's, and does not fail", async () => {
+    const { run, out } = doctor({
+      locked: "0.2.0",
+      running: "0.0.0-development",
+      outOfStep: [".claude/lunamill.lock", "a", "b"],
+    });
+    expect(await run()).toBe(0);
+    expect(out[1]).toBe(
+      "? Lunamill's files are not compared with the config: LUNAMILL_VERSION runs Lunamill 0.0.0-development, and the lock names 0.2.0. Run lunamill doctor without it to compare them",
+    );
+  });
+
+  it("names LUNAMILL_SOURCE when a checkout runs another version than the lock's", async () => {
+    const { run, out } = doctor({
+      source: "/code/lunamill",
+      locked: "0.2.0",
+      running: "0.3.0",
+      outOfStep: ["a"],
+    });
+    expect(await run()).toBe(0);
+    expect(out.slice(1, 3)).toEqual([
+      "? Lunamill's files are not compared with the config: LUNAMILL_SOURCE runs Lunamill 0.3.0, and the lock names 0.2.0. Run lunamill doctor without it to compare them",
+      "✓ Lunamill runs from the source in /code/lunamill, by LUNAMILL_SOURCE",
+    ]);
+  });
+
+  it("compares the files when the version that runs is the lock's, or in Lunamill's own repository", async () => {
+    for (const o of [
+      { running: "0.2.0" },
+      { own: true, running: "0.0.0-development" },
+      { locked: null, running: "0.0.0-development" },
+    ]) {
+      const { run, out } = doctor({ ...o, outOfStep: ["a"] });
+      expect(await run()).toBe(1);
+      expect(out[1]).toBe(
+        "✗ Lunamill's files match the config: 1 differ. Run lunamill sync",
+      );
+    }
   });
 
   it("says it runs from the source LUNAMILL_SOURCE names, in place of the repository's version", async () => {
