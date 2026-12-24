@@ -563,6 +563,12 @@ describe("Cost", () => {
     expect(costWrites(snapshot(), 12)).toEqual([]);
   });
 
+  it("leaves Cost empty when what it could price rounds to nothing", () => {
+    const s = snapshot();
+    s.issues.find((i) => i.key === "12")!.record.push(entryOf(marker("0.04"))!);
+    expect(costWrites(s, 12)).toEqual([]);
+  });
+
   it("clears a Cost no marker supports", () => {
     const withCost = BOARD();
     withCost.items.get("12")!.cost = 4;
