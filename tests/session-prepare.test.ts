@@ -12,6 +12,7 @@ import { confirming, LOCK, LOCK_FILE, network, type Place } from "./network";
 import { memoryCodeHost, REPOSITORY, type PullSeed } from "./memory-code-host";
 import { memoryRunner } from "./memory-runner";
 import { memoryTickets, type Seed } from "./memory-tickets";
+import { builtOnce } from "./built-once.ts";
 
 let dir: string;
 let checkout: string;
@@ -24,8 +25,8 @@ const git = (cwd: string, ...args: string[]) =>
     { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   );
 
-beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "prepare-"));
+const start = builtOnce("prepare-", (at) => {
+  dir = at;
   origin = join(dir, "origin.git");
   checkout = join(dir, "checkout");
   git(dir, "init", "-q", "--bare", "-b", "trunk", origin);
@@ -36,6 +37,7 @@ beforeEach(() => {
   git(checkout, "commit", "-q", "-m", "first");
   git(checkout, "push", "-q", "origin", "trunk");
 });
+beforeEach(start);
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 /** A branch on the remote with one commit, and that commit. */

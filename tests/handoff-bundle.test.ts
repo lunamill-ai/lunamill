@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkBundle } from "../src/handoff/bundle.mts";
+import { builtOnce } from "./built-once.ts";
 
 // Each test makes the repository a session would work in, bundles what the
 // session committed, and has the check read the bundle against a bare clone
@@ -63,16 +64,20 @@ const check = (file: string, o: { published?: string } = {}) =>
     ...o,
   });
 
-beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "bundle-"));
+const start = builtOnce("bundle-", (at) => {
+  dir = at;
   work = join(dir, "work");
   bare = join(dir, "bare.git");
   git(dir, "init", "-q", "-b", "trunk", work);
   write(".github/workflows/ci.yml", "v1\n");
   write("a.txt", "a\n");
-  base = commit("the first commit");
+  const first = commit("the first commit");
   git(dir, "clone", "-q", "--bare", work, bare);
   git(work, "switch", "-q", "-c", "branch");
+  return first;
+});
+beforeEach(() => {
+  base = start();
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 

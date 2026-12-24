@@ -4,7 +4,15 @@ export default defineConfig({
   test: {
     // A session in the cloud runs these with its own set.
     // Nor does a test send telemetry from a machine that holds a key.
-    env: { LUNAMILL_HANDOFF: "", LUNAMILL_TELEMETRY: "off" },
+    // Git reads none of this machine's settings, which may sign each commit,
+    // and puts no sample hooks in a repository a test makes.
+    env: {
+      LUNAMILL_HANDOFF: "",
+      LUNAMILL_TELEMETRY: "off",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_TEMPLATE_DIR: "",
+    },
     include: ["tests/**/*.test.ts"],
     environment: "node",
     unstubGlobals: true,

@@ -26,6 +26,7 @@ import {
   sessionEnv,
   type SessionDeps,
 } from "../src/session-run.mts";
+import { builtOnce } from "./built-once.ts";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync(
@@ -39,8 +40,8 @@ let base: string;
 let run: RunFile;
 
 /** What Prepare hands over for a branch that has changed a skill. */
-beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "session-"));
+const start = builtOnce("session-", (at) => {
+  dir = at;
   const source = join(dir, "source");
   git(dir, "init", "-q", "-b", "trunk", source);
   mkdirSync(join(source, ".claude"));
@@ -51,7 +52,6 @@ beforeEach(() => {
   writeFileSync(join(source, ".claude/skill.md"), "the session's\n");
   git(source, "commit", "-q", "-am", "change a skill");
   git(source, "update-ref", "refs/handoff/work", "HEAD");
-  base = git(source, "rev-parse", "HEAD");
   mkdirSync(join(dir, "in"));
   git(
     source,
@@ -70,6 +70,10 @@ beforeEach(() => {
     "refs/handoff/home",
     "refs/handoff/work",
   );
+  return git(source, "rev-parse", "HEAD");
+});
+beforeEach(() => {
+  base = start();
   run = {
     version: 1,
     kind: "answer",

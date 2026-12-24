@@ -30,6 +30,7 @@ import { confirming, network, type Place } from "./network";
 import { workState } from "../src/lib/work-status.mts";
 import { recordOf } from "../src/tickets/record-comments.mts";
 import { HttpError } from "../src/tickets/transport.mts";
+import { builtOnce } from "./built-once.ts";
 
 const COMMITTER = {
   name: "factory[bot]",
@@ -57,18 +58,21 @@ const write = (path: string, text: string) => {
   writeFileSync(join(work, path), text);
 };
 
-beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "publish-"));
+const start = builtOnce("publish-", (at) => {
+  dir = at;
   work = join(dir, "work");
   git(dir, "init", "-q", "-b", "trunk", work);
   write(".github/workflows/ci.yml", "v1\n");
   git(work, "add", "-A");
   git(work, "commit", "-q", "-m", "first");
-  base = git(work, "rev-parse", "HEAD");
   git(dir, "clone", "-q", "--bare", work, join(dir, "origin.git"));
   git(work, "switch", "-q", "-c", "12-add");
   mkdirSync(join(dir, "out"));
   ended();
+  return git(work, "rev-parse", "HEAD");
+});
+beforeEach(() => {
+  base = start();
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
