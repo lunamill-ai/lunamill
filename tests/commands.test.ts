@@ -22,7 +22,7 @@ import { NotFoundError } from "../src/tickets/types.mts";
 import { BUILT } from "../src/tool-names.mts";
 import { pagesSpecTool } from "./memory-tools";
 import { into } from "./printed";
-import { lunamill } from "./in-process.ts";
+import { lunamill, started } from "./in-process.ts";
 
 const ROOT = "/repo";
 
@@ -1373,9 +1373,9 @@ describe("lunamill skill end", () => {
 
   /** The launcher run in an empty folder, with a home and state folders
    * of its own, and what is in them afterwards. */
-  const ran = async (args: string[], telemetry: string) => {
+  const ran = (args: string[], telemetry: string) => {
     box = mkdtempSync(join(tmpdir(), "skill-end-"));
-    const r = await lunamill(["skill", "end", ...args], {
+    const r = started(["skill", "end", ...args], {
       cwd: box,
       env: {
         PATH: process.env.PATH,
@@ -1396,8 +1396,8 @@ describe("lunamill skill end", () => {
     ["off", "0"],
   ])(
     "prints ended NAME, exits 0, and writes no file, with telemetry %s",
-    async (_, telemetry) => {
-      const r = await ran(["lunamill-build"], telemetry);
+    (_, telemetry) => {
+      const r = ran(["lunamill-build"], telemetry);
 
       expect([r.status, r.stdout, r.stderr]).toEqual([
         0,
@@ -1410,8 +1410,8 @@ describe("lunamill skill end", () => {
 
   it.each([[[]], [["a", "b"]]])(
     "prints its usage and exits 2 for %j",
-    async (args) => {
-      const r = await ran(args, "0");
+    (args) => {
+      const r = ran(args, "0");
 
       expect(r.status).toBe(2);
       expect(r.stdout + r.stderr).toBe("Usage: lunamill skill end NAME\n");

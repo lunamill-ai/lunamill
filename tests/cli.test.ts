@@ -13,12 +13,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { resolveCommand } from "../src/cli.mts";
 import { COMMANDS } from "../src/commands-list.mts";
-import { lunamill } from "./in-process.ts";
+import { lunamill, started } from "./in-process.ts";
 import { marked } from "./printed";
 
 const PACKAGE = fileURLToPath(new URL("..", import.meta.url));
@@ -593,6 +593,33 @@ describe("the launcher", () => {
 const call = (command: string, cwd: string) =>
   JSON.stringify({ cwd, tool_input: { command } });
 
+// Vitest loads what Node refuses, such as a type imported without `type`.
+describe("the source, as Node loads it", () => {
+  it("loads the file of every command", () => {
+    const list = join(PACKAGE, "src/commands-list.mts");
+    const files = [
+      ...new Set(
+        [...readFileSync(list, "utf8").matchAll(/import\("(\.[^"]+)"\)/g)].map(
+          (m) => new URL(m[1]!, pathToFileURL(list)).href,
+        ),
+      ),
+    ];
+    expect(files.length).toBeGreaterThan(20);
+
+    const r = spawnSync(
+      "node",
+      [
+        "--input-type=module",
+        "-e",
+        `for (const f of ${JSON.stringify(files)}) await import(f)`,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+  });
+});
+
 describe("lunamill guard", () => {
   let repo: string;
 
@@ -604,9 +631,8 @@ describe("lunamill guard", () => {
 
   // A process of its own, as Claude Code starts the hook.
   it("blocks what the commit guard blocks", () => {
-    const r = spawnSync("node", [LAUNCHER, "guard"], {
+    const r = started(["guard"], {
       input: call("git push --force origin feature", repo),
-      encoding: "utf8",
     });
 
     expect(r.status).toBe(2);

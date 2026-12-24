@@ -190,8 +190,7 @@ describe("the repositories a run's token is for", () => {
   });
 });
 
-// The lock names this checkout's own version, so the launcher runs this
-// checkout and downloads nothing.
+// The lock names this checkout's own version, as the workflow's does.
 describe("lunamill session repositories, as the workflow's step runs it", () => {
   const { version } = JSON.parse(
     readFileSync(join(import.meta.dirname, "..", "package.json"), "utf8"),

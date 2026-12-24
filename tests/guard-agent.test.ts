@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { checkAgent, type Deps } from "../src/guard-agent.mts";
 import type { Clock } from "../src/lib/clock.mts";
 import { newAgent, type WorkAgents } from "../src/lib/work-agents.mts";
-import { lunamill } from "./in-process.ts";
+import { lunamill, started } from "./in-process.ts";
 
 const READER = "lunamill-ticket-reader";
 const READINESS = "lunamill-ticket-readiness";
@@ -128,13 +128,13 @@ describe("lunamill guard agent", () => {
 });
 
 describe("lunamill guard agent, run as the hook runs it", () => {
-  it("records a reader beside the session's clock, and exits 2 with the reason for one it refuses", async () => {
+  it("records a reader beside the session's clock, and exits 2 with the reason for one it refuses", () => {
     const dir = mkdtempSync(join(tmpdir(), "guard-agent-"));
     try {
       execFileSync("git", ["init", "-q", dir]);
       writeFileSync(join(dir, ".git", "work-clock-s1"), JSON.stringify(BATCH));
       const run = (prompt: string) =>
-        lunamill(["guard", "agent"], {
+        started(["guard", "agent"], {
           cwd: dir,
           env: { ...process.env, LUNAMILL_TELEMETRY_SPOOL: join(dir, "q") },
           input: JSON.stringify({
@@ -145,13 +145,13 @@ describe("lunamill guard agent, run as the hook runs it", () => {
           }),
         });
 
-      expect((await run("lunamill-ticket: 51\nRefine it.")).status).toBe(0);
+      expect(run("lunamill-ticket: 51\nRefine it.").status).toBe(0);
       expect(
         JSON.parse(readFileSync(join(dir, ".git", "work-agents-s1"), "utf8")),
       ).toEqual({
         toolu_9: expect.objectContaining({ ticket: "51", type: READER }),
       });
-      const refused = await run("Refine it.");
+      const refused = run("Refine it.");
       expect([refused.status, refused.stderr.trim()]).toEqual([
         2,
         unnamed(READER),

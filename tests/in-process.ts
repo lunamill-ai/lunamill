@@ -1,10 +1,13 @@
 // Runs a `lunamill` command, or a script, in the test's own process, since
 // starting one takes about 200 ms and most tests check only what it does.
-// What the launcher in `bin/` does needs a real process.
+// `started` starts one, for what needs a real process: the launcher in
+// `bin/`, how Node itself loads the source, and work a command leaves going
+// after its last line, which a run in this process does not wait for.
 import cp from "node:child_process";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { Readable } from "node:stream";
+import { fileURLToPath } from "node:url";
 import { afterEach } from "vitest";
 
 type Env = Record<string, string | undefined>;
@@ -17,6 +20,7 @@ type Options = {
 export type Ran = { status: number; stdout: string; stderr: string };
 
 const CLI = new URL("../src/cli.mts", import.meta.url).href;
+const LAUNCHER = fileURLToPath(new URL("../bin/lunamill.js", import.meta.url));
 const NOT_AWAITED = "a command run in this process was not awaited";
 
 class Exited extends Error {}
@@ -80,11 +84,18 @@ export async function script(
       swap(process[name], "isTTY", undefined),
     ]),
     // Vitest's own console does not write to the streams.
-    swap(console, "log", (...w: unknown[]) =>
-      into("stdout")(`${w.join(" ")}\n`),
-    ),
-    swap(console, "error", (...w: unknown[]) =>
-      into("stderr")(`${w.join(" ")}\n`),
+    ...(
+      [
+        ["log", "stdout"],
+        ["info", "stdout"],
+        ["debug", "stdout"],
+        ["warn", "stderr"],
+        ["error", "stderr"],
+      ] as const
+    ).map(([name, stream]) =>
+      swap(console, name, (...w: unknown[]) =>
+        into(stream)(`${w.join(" ")}\n`),
+      ),
     ),
     swap(fs, "readFileSync", (file: number, ...rest: []) =>
       file === 0
@@ -93,17 +104,18 @@ export async function script(
           : Buffer.from(input)
         : readFileSync(file, ...rest),
     ),
-    // A child told to write to its parent's output writes to this one's.
+    // A child given its parent's input and outputs gets this run's.
     swap(cp, "spawnSync", (file: string, words: string[], o: Spawned = {}) => {
-      if (!Array.isArray(o.stdio) || !o.stdio.includes("inherit"))
+      const stdio = o.stdio === "inherit" ? Array(3).fill(o.stdio) : o.stdio;
+      if (!Array.isArray(stdio) || !stdio.includes("inherit"))
         return spawnSync(file, words, o);
-      const [stdin, ...outputs] = o.stdio;
       const r = spawnSync(file, words, {
         ...o,
-        stdio: [stdin, ...outputs.map((s) => (s === "inherit" ? "pipe" : s))],
+        ...(stdio[0] === "inherit" ? { input } : {}),
+        stdio: stdio.map((s) => (s === "inherit" ? "pipe" : s)),
       });
-      if (outputs[0] === "inherit") ran.stdout += r.stdout;
-      if (outputs[1] === "inherit") ran.stderr += r.stderr;
+      if (stdio[1] === "inherit") ran.stdout += r.stdout;
+      if (stdio[2] === "inherit") ran.stderr += r.stderr;
       return r;
     }),
   ];
@@ -135,3 +147,12 @@ type Spawned = cp.SpawnSyncOptions;
 /** `lunamill ARGS`, from this checkout's source. */
 export const lunamill = (args: string[], options?: Options) =>
   script(CLI, args, options);
+
+/** `lunamill ARGS` in a process of its own, as a person or a hook runs it. */
+export function started(args: string[], options: Options = {}): Ran {
+  const r = cp.spawnSync(process.execPath, [LAUNCHER, ...args], {
+    ...options,
+    encoding: "utf8",
+  });
+  return { status: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
+}
