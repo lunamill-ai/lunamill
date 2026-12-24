@@ -33,5 +33,5 @@
 
 - [x] 4.1 Map each of lines 1 to 19 to the test that exercises it, and write any missing.
 - [x] 4.2 In a scratch clone of a local bare remote, with `git remote set-head origin main` and a `git worktree`, as `cloned()` in `tests/session-start.test.ts` makes one, run the hook as Claude Code does: from MAIN, `CLAUDE_PROJECT_DIR=MAIN LUNAMILL_SOURCE=THIS_BRANCH node THIS_BRANCH/bin/lunamill.js session-start`, with `{"cwd":"WORKTREE"}` on stdin. Once with the main checkout one commit behind and clean, and once behind with an uncommitted change, and put both outputs beside the transcripts in the pull request's "Mockup and result". Then time the hook in this worktree itself, where the config loads and the 20-second limit starts: `echo '{}' | node bin/lunamill.js session-start` ends when its last line is written, not 20 seconds after.
-- [ ] 4.3 `lunamill specs check`, then `lunamill gate`.
-- [ ] 4.4 Before the pull request is marked ready, run the `lunamill-trace` skill: `session-start.mts` and `session-end.mts` are among the code "Changing the process: this repository" names, and item 1 changes which copy of the skills a worktree session follows.
+- [x] 4.3 `lunamill specs check`, then `lunamill gate`.
+- [x] 4.4 Before the pull request is marked ready, run the `lunamill-trace` skill: `session-start.mts` and `session-end.mts` are among the code "Changing the process: this repository" names, and item 1 changes which copy of the skills a worktree session follows.
