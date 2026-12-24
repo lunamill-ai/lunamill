@@ -7,12 +7,12 @@ import {
   rmSync,
   statSync,
   writeFileSync,
+  truncateSync,
 } from "node:fs";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openCodeHost } from "../src/code-host/index.mts";
 import {
   handed,
@@ -26,8 +26,8 @@ import { main as prMain } from "../src/pr.mts";
 import { memoryCodeHost } from "./memory-code-host";
 import { memoryRunner } from "./memory-runner";
 import { memoryTickets } from "./memory-tickets";
+import { lunamill } from "./in-process.ts";
 
-const LAUNCHER = fileURLToPath(new URL("../bin/lunamill.js", import.meta.url));
 const RUN: RunFile = {
   version: 1,
   kind: "answer",
@@ -53,6 +53,7 @@ beforeEach(() => {
   writeFileSync(join(dir, "in/snapshot.json"), "[]");
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   delete process.env[HANDOFF];
   rmSync(dir, { recursive: true, force: true });
 });
@@ -60,8 +61,7 @@ afterEach(() => {
 /** A `lunamill` command as a session in the cloud runs it, on a machine
  * whose GitHub CLI is not found. */
 const factory = (...args: string[]) =>
-  spawnSync(process.execPath, [LAUNCHER, ...args], {
-    encoding: "utf8",
+  lunamill(args, {
     cwd: dir,
     env: { [HANDOFF]: dir, PATH: "/usr/bin:/bin", HOME: dir },
   });
@@ -77,10 +77,17 @@ const asked = () =>
   readRequests(readFileSync(join(dir, "out/request.json"), "utf8"));
 
 describe("a Lunamill command in a session in the cloud", () => {
-  it("is asked for when it would write, with its file's text", () => {
+  it("is asked for when it would write, with its file's text", async () => {
     writeFileSync(join(dir, "r.md"), "Fixed.");
-    const first = factory("pr", "reply", "31", "901", "--body-file", "r.md");
-    factory("pr", "resolve", "31", "901");
+    const first = await factory(
+      "pr",
+      "reply",
+      "31",
+      "901",
+      "--body-file",
+      "r.md",
+    );
+    await factory("pr", "resolve", "31", "901");
 
     expect(first.stdout).toBe("Asked: lunamill pr reply 31\n");
     expect(asked()).toEqual([
@@ -92,19 +99,21 @@ describe("a Lunamill command in a session in the cloud", () => {
     ]);
   });
 
-  it("is told at once when it can't be asked for, so it can ask again", () => {
-    const wrong = factory("pr", "resolve", "31", "901", "902");
+  it("is told at once when it can't be asked for, so it can ask again", async () => {
+    const wrong = await factory("pr", "resolve", "31", "901", "902");
     expect(wrong.status).toBe(1);
     expect(wrong.stdout).toBe(
       "✗ Can't ask for this. lunamill pr resolve 31: it takes fewer words\n",
     );
-    expect(factory("ticket", "label", "12", "--add", "spec").status).toBe(1);
+    expect(
+      (await factory("ticket", "label", "12", "--add", "spec")).status,
+    ).toBe(1);
     expect(() => asked()).toThrow();
   });
 
-  it("is told at once when a comment's text would be refused", () => {
+  it("is told at once when a comment's text would be refused", async () => {
     writeFileSync(join(dir, "r.md"), "It needs a <slug> here.");
-    const wrong = factory("pr", "comment", "31", "--body-file", "r.md");
+    const wrong = await factory("pr", "comment", "31", "--body-file", "r.md");
     expect(wrong.status).toBe(1);
     expect(wrong.stdout).toContain("✗ Can't ask for this. ");
     expect(wrong.stdout).toContain("<slug>");
@@ -207,19 +216,19 @@ describe("a Lunamill command in a session in the cloud", () => {
     ["pr", "ready", "31"],
   ])(
     "is not kept for what Publish does itself, as factory %s %s",
-    (...args) => {
-      expect(factory(...args).status).toBe(0);
+    async (...args) => {
+      expect((await factory(...args)).status).toBe(0);
       expect(() => asked()).toThrow();
     },
   );
 
-  it("finds its ticket claimed", () => {
-    expect(factory("ticket", "claim", "12").stdout).toBe("claimed\n");
-    expect(factory("ticket", "still-live", "12").stdout).toBe("live\n");
+  it("finds its ticket claimed", async () => {
+    expect((await factory("ticket", "claim", "12")).stdout).toBe("claimed\n");
+    expect((await factory("ticket", "still-live", "12")).stdout).toBe("live\n");
   });
 
-  it("does not find another ticket claimed", () => {
-    const r = factory("ticket", "claim", "13");
+  it("does not find another ticket claimed", async () => {
+    const r = await factory("ticket", "claim", "13");
     expect(r.status).toBe(1);
     expect(r.stdout).toContain("This run is for ticket 12, not 13.");
   });
@@ -228,8 +237,8 @@ describe("a Lunamill command in a session in the cloud", () => {
     ["pr", "state", "31", "--wait"],
     ["pr", "wait-checks", "31"],
     ["pr", "watch", "31"],
-  ])("ends the run in place of waiting, as factory %s %s", (...args) => {
-    const r = factory(...args);
+  ])("ends the run in place of waiting, as factory %s %s", async (...args) => {
+    const r = await factory(...args);
     expect(r.stdout).toBe(
       "This run ends here. The next one starts when CI and the review have finished.\n",
     );
@@ -263,6 +272,7 @@ describe("lunamill pr push and pull", () => {
     step: string,
     env: Record<string, string>,
     ran: string[][] = [],
+    after: (args: string[]) => void = () => {},
   ) => {
     const out: string[] = [];
     const code = await prMain([step], {
@@ -274,7 +284,10 @@ describe("lunamill pr push and pull", () => {
       readFile: () => "",
       git(args) {
         ran.push(args);
-        return ["push", "pull"].includes(args[0]) ? "" : git(work, ...args);
+        if (["push", "pull"].includes(args[0])) return "";
+        const said = git(work, ...args);
+        after(args);
+        return said;
       },
       remote: async () => "upstream",
       tickets: async () => ({ tickets: memoryTickets([]).tickets, own: true }),
@@ -311,14 +324,18 @@ describe("lunamill pr push and pull", () => {
     expect(existsSync(join(dir, "out/build.bundle"))).toBe(false);
   });
 
-  // Git packs 20 MB, which takes seconds beside the rest of the suite.
   it("hands nothing over when it is more than 20 MB", async () => {
-    writeFileSync(join(work, "big.bin"), randomBytes(20_100_000));
-    git(work, "add", "-A");
     commit();
-    expect((await asked("push", { [HANDOFF]: dir })).code).not.toBe(0);
-    expect(existsSync(join(dir, "out/build.bundle"))).toBe(false);
-  }, 30_000);
+    const bundle = join(dir, "out/build.bundle");
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    // Git would take seconds to pack that much, so the bundle is stretched.
+    const r = await asked("push", { [HANDOFF]: dir }, [], ([step]) => {
+      if (step === "bundle") truncateSync(bundle, 20_000_001);
+    });
+    expect(r.code).not.toBe(0);
+    expect(said.mock.calls.join()).toContain("larger than 20 MB");
+    expect(existsSync(bundle)).toBe(false);
+  });
 
   it("is told at once when a pull request's text would close another ticket once its comments are out", () => {
     const out: string[] = [];
@@ -398,12 +415,12 @@ describe("an adapter in a session in the cloud", () => {
         },
       ]),
     );
-    const edit = (text: string) => {
+    const edit = async (text: string) => {
       writeFileSync(join(dir, "b.md"), text);
-      factory("ticket", "edit", "12", "--body-file", "b.md");
+      await factory("ticket", "edit", "12", "--body-file", "b.md");
     };
-    edit("- [x] a\n- [ ] b");
-    edit("- [x] a\n- [x] b");
+    await edit("- [x] a\n- [ ] b");
+    await edit("- [x] a\n- [x] b");
 
     const tickets = handed("tickets", memoryTickets([]).tickets, {
       [HANDOFF]: dir,

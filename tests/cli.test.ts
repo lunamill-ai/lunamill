@@ -12,12 +12,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, relative } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { resolveCommand } from "../src/cli.mts";
 import { COMMANDS } from "../src/commands-list.mts";
+import { lunamill, started } from "./in-process.ts";
 import { marked } from "./printed";
 
 const PACKAGE = fileURLToPath(new URL("..", import.meta.url));
@@ -28,7 +29,7 @@ const NAME = JSON.parse(readFileSync(join(PACKAGE, "package.json"), "utf8"))
 const factory = (
   args: string[],
   options: { cwd?: string; input?: string } = {},
-) => spawnSync("node", [LAUNCHER, ...args], { encoding: "utf8", ...options });
+) => lunamill(args, options);
 
 describe("the commands the router knows", () => {
   it("have every command a workflow's step runs", () => {
@@ -124,8 +125,8 @@ describe("Lunamill's usage", () => {
       );
   };
 
-  it("lists a person's commands in the docs' groups, each with what it does", () => {
-    const r = factory([]);
+  it("lists a person's commands in the docs' groups, each with what it does", async () => {
+    const r = await factory([]);
 
     expect(r.status).toBe(2);
     expect(r.stderr.split("\n").slice(0, 4)).toEqual([
@@ -143,9 +144,8 @@ describe("Lunamill's usage", () => {
     ]);
   });
 
-  it("is in color where it goes to a terminal that takes it", () => {
-    const r = spawnSync("node", [LAUNCHER], {
-      encoding: "utf8",
+  it("is in color where it goes to a terminal that takes it", async () => {
+    const r = await lunamill([], {
       env: { ...process.env, FORCE_COLOR: "1" },
     });
     const [usage, , group, first] = r.stderr.split("\n").map(marked);
@@ -157,9 +157,9 @@ describe("Lunamill's usage", () => {
     expect(r.stderr).toContain("\u001b[36mpreset choose KEY PRESET\u001b[39m");
   });
 
-  it("lists a person's commands, but for the six whose output is taken as it is", () => {
-    const words = factory([])
-      .stderr.split("\n")
+  it("lists a person's commands, but for the six whose output is taken as it is", async () => {
+    const words = (await factory([])).stderr
+      .split("\n")
       .filter((l) => /^ {2}[a-z]/.test(l))
       .map((l) => resolveCommand(l.trim().split(/\s+/))!.command);
     expect(
@@ -188,17 +188,19 @@ describe("Lunamill's usage", () => {
     ["preset", "changes"],
     ["ticket", "view"],
     ["pr", "view"],
-  ])("factory %s %s prints no code whatever FORCE_COLOR is", (...args) => {
-    const r = spawnSync("node", [LAUNCHER, ...args], {
-      encoding: "utf8",
-      env: { ...process.env, FORCE_COLOR: "1" },
-    });
-    expect(r.stdout + r.stderr).not.toBe("");
-    expect(r.stdout + r.stderr).not.toContain("\u001b");
-  });
+  ])(
+    "factory %s %s prints no code whatever FORCE_COLOR is",
+    async (...args) => {
+      const r = await lunamill(args, {
+        env: { ...process.env, FORCE_COLOR: "1" },
+      });
+      expect(r.stdout + r.stderr).not.toBe("");
+      expect(r.stdout + r.stderr).not.toContain("\u001b");
+    },
+  );
 
-  it("lists exactly the commands the docs list under a person's headings", () => {
-    const usage = factory([]).stderr.split("\n");
+  it("lists exactly the commands the docs list under a person's headings", async () => {
+    const usage = (await factory([])).stderr.split("\n");
     const listed = usage
       .filter((l) => /^ {2}[a-z]/.test(l))
       // A name longer than the column is on a line of its own.
@@ -220,8 +222,8 @@ describe("Lunamill's usage", () => {
     expect(new Set(listed)).toEqual(new Set(docs));
   });
 
-  it("lists corrections list N under Every day", () => {
-    const usage = factory([]).stderr.split("\n");
+  it("lists corrections list N under Every day", async () => {
+    const usage = (await factory([])).stderr.split("\n");
     const at = usage.indexOf("Every day");
     const row = usage.findIndex((l) => l.includes("corrections list N"));
     expect(row).toBeGreaterThan(at);
@@ -229,8 +231,8 @@ describe("Lunamill's usage", () => {
     expect(usage[row]).toContain("Print what was corrected on ticket N");
   });
 
-  it("says a command it does not have is not there, before the usage", () => {
-    const r = factory(["ticket", "nonesuch"]);
+  it("says a command it does not have is not there, before the usage", async () => {
+    const r = await factory(["ticket", "nonesuch"]);
 
     expect(r.status).toBe(2);
     expect(r.stderr.split("\n").slice(0, 3)).toEqual([
@@ -240,8 +242,8 @@ describe("Lunamill's usage", () => {
     ]);
   });
 
-  it("has no build-setup, which is before-cloud-session now", () => {
-    const r = factory(["build-setup"]);
+  it("has no build-setup, which is before-cloud-session now", async () => {
+    const r = await factory(["build-setup"]);
 
     expect(r.status).toBe(2);
     expect(r.stderr.split("\n")[0]).toBe(
@@ -249,8 +251,8 @@ describe("Lunamill's usage", () => {
     );
   });
 
-  it("lists before-cloud-session where build-setup was, after relock", () => {
-    const lines = factory(["build-setup"]).stderr.split("\n");
+  it("lists before-cloud-session where build-setup was, after relock", async () => {
+    const lines = (await factory(["build-setup"])).stderr.split("\n");
 
     expect(
       lines.indexOf(
@@ -259,22 +261,25 @@ describe("Lunamill's usage", () => {
     ).toBe(lines.findIndex((l) => l.startsWith("  relock ")) + 1);
   });
 
-  it.each([["--help"], ["-h"]])("prints the usage alone for %s", (flag) => {
-    const r = factory([flag]);
+  it.each([["--help"], ["-h"]])(
+    "prints the usage alone for %s",
+    async (flag) => {
+      const r = await factory([flag]);
 
-    expect(r.status).toBe(2);
-    expect(r.stderr.split("\n")[0]).toBe("Usage: lunamill COMMAND");
-  });
+      expect(r.status).toBe(2);
+      expect(r.stderr.split("\n")[0]).toBe("Usage: lunamill COMMAND");
+    },
+  );
 
-  it("knows lunamill telemetry report and leaves it out of --help, as the rest of lunamill telemetry", () => {
+  it("knows lunamill telemetry report and leaves it out of --help, as the rest of lunamill telemetry", async () => {
     const telemetry = resolveCommand(["telemetry", "report"])!.command;
     expect(telemetry.args).toBe("status|show|flush|report");
-    expect(factory(["--help"]).stderr).not.toMatch(/telemetry/);
+    expect((await factory(["--help"])).stderr).not.toMatch(/telemetry/);
   });
 
-  it("knows lunamill session-end and leaves it out of --help", () => {
+  it("knows lunamill session-end and leaves it out of --help", async () => {
     expect(resolveCommand(["session-end"])!.command.reads).toBe("machine");
-    expect(factory(["--help"]).stderr).not.toMatch(/session-end/);
+    expect((await factory(["--help"])).stderr).not.toMatch(/session-end/);
   });
 });
 
@@ -588,6 +593,33 @@ describe("the launcher", () => {
 const call = (command: string, cwd: string) =>
   JSON.stringify({ cwd, tool_input: { command } });
 
+// Vitest loads what Node refuses, such as a type imported without `type`.
+describe("the source, as Node loads it", () => {
+  it("loads the file of every command", () => {
+    const list = join(PACKAGE, "src/commands-list.mts");
+    const files = [
+      ...new Set(
+        [...readFileSync(list, "utf8").matchAll(/import\("(\.[^"]+)"\)/g)].map(
+          (m) => new URL(m[1]!, pathToFileURL(list)).href,
+        ),
+      ),
+    ];
+    expect(files.length).toBeGreaterThan(20);
+
+    const r = spawnSync(
+      "node",
+      [
+        "--input-type=module",
+        "-e",
+        `for (const f of ${JSON.stringify(files)}) await import(f)`,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+  });
+});
+
 describe("lunamill guard", () => {
   let repo: string;
 
@@ -597,8 +629,9 @@ describe("lunamill guard", () => {
   });
   afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
+  // A process of its own, as Claude Code starts the hook.
   it("blocks what the commit guard blocks", () => {
-    const r = factory(["guard"], {
+    const r = started(["guard"], {
       input: call("git push --force origin feature", repo),
     });
 
@@ -606,8 +639,8 @@ describe("lunamill guard", () => {
     expect(r.stderr).toContain("Blocked by lunamill guard commit: force push");
   });
 
-  it("blocks what the ticket-text guard blocks", () => {
-    const r = factory(["guard"], {
+  it("blocks what the ticket-text guard blocks", async () => {
+    const r = await factory(["guard"], {
       input: call('gh issue comment 5 --body "see /guides/<slug>/"', repo),
     });
 
@@ -615,8 +648,8 @@ describe("lunamill guard", () => {
     expect(r.stderr).toContain("Blocked by lunamill guard ticket-text");
   });
 
-  it("lets a call neither guard objects to through", () => {
-    const r = factory(["guard"], { input: call("git status", repo) });
+  it("lets a call neither guard objects to through", async () => {
+    const r = await factory(["guard"], { input: call("git status", repo) });
 
     expect(r.status).toBe(0);
     expect(r.stderr).toBe("");
@@ -664,11 +697,11 @@ describe("Lunamill's own files and messages", () => {
 describe("the commands that ask questions", () => {
   it.each(["init", "remove"])(
     "%s says it needs a terminal when there is none, and changes nothing",
-    (command) => {
+    async (command) => {
       const cwd = mkdtempSync(join(tmpdir(), "no-terminal-"));
       try {
         writeFileSync(join(cwd, "CLAUDE.md"), "@.lunamill/rules.md\n");
-        const r = factory([command], { cwd, input: "" });
+        const r = await factory([command], { cwd, input: "" });
         expect(r.status).toBe(1);
         expect(r.stdout).toBe(
           `lunamill ${command} asks its questions in a terminal: run it in one.\n`,
@@ -701,10 +734,9 @@ describe("a checkout an earlier release set up, under .claude/", () => {
 
   it.each([["init"], ["doctor"], ["sync", "--check"], ["config", "check"]])(
     "stops lunamill %s, says to run the sync, and writes nothing",
-    (...args) => {
-      const r = spawnSync("node", [join(PACKAGE, "src/cli.mts"), ...args], {
+    async (...args) => {
+      const r = await lunamill(args, {
         cwd: repo,
-        encoding: "utf8",
         env: { ...process.env, LUNAMILL_VERSION: "" },
       });
       expect(r.stderr.trim()).toBe(MOVED);

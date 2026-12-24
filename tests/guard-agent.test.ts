@@ -1,6 +1,6 @@
 // The guard on the tool that starts an agent: which agents it ties to a
 // ticket, and which it refuses.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { checkAgent, type Deps } from "../src/guard-agent.mts";
 import type { Clock } from "../src/lib/clock.mts";
 import { newAgent, type WorkAgents } from "../src/lib/work-agents.mts";
+import { lunamill, started } from "./in-process.ts";
 
 const READER = "lunamill-ticket-reader";
 const READINESS = "lunamill-ticket-readiness";
@@ -133,25 +134,16 @@ describe("lunamill guard agent, run as the hook runs it", () => {
       execFileSync("git", ["init", "-q", dir]);
       writeFileSync(join(dir, ".git", "work-clock-s1"), JSON.stringify(BATCH));
       const run = (prompt: string) =>
-        spawnSync(
-          process.execPath,
-          [
-            join(import.meta.dirname, "..", "bin", "lunamill.js"),
-            "guard",
-            "agent",
-          ],
-          {
-            cwd: dir,
-            encoding: "utf8",
-            env: { ...process.env, LUNAMILL_TELEMETRY_SPOOL: join(dir, "q") },
-            input: JSON.stringify({
-              session_id: "s1",
-              tool_name: "Agent",
-              tool_use_id: "toolu_9",
-              tool_input: { subagent_type: READER, prompt },
-            }),
-          },
-        );
+        started(["guard", "agent"], {
+          cwd: dir,
+          env: { ...process.env, LUNAMILL_TELEMETRY_SPOOL: join(dir, "q") },
+          input: JSON.stringify({
+            session_id: "s1",
+            tool_name: "Agent",
+            tool_use_id: "toolu_9",
+            tool_input: { subagent_type: READER, prompt },
+          }),
+        });
 
       expect(run("lunamill-ticket: 51\nRefine it.").status).toBe(0);
       expect(

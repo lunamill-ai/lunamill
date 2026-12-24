@@ -1,6 +1,7 @@
 // `lunamill workspace`, against real git repositories in a temporary folder.
 import { execFileSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Handoff, RunFile } from "../src/handoff/index.mts";
 import { claimPath, readClock, writeClock } from "../src/lib/clock.mts";
 import {
@@ -52,9 +53,22 @@ const git = (cwd: string, ...args: string[]) =>
     { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   ).trim();
 
-/** A repository on the code host: a bare one with one commit on `trunk`. */
+/** A repository on the code host: a bare one with one commit on `trunk`.
+ * Each is made once, and copied. */
 function remote(name: string, files: Record<string, string> = {}) {
-  const seed = join(dir, "seed", name);
+  const bare = join(dir, "remote", `${name}.git`);
+  const key = JSON.stringify([name, files]);
+  if (!made.has(key)) made.set(key, bareWith(name, files));
+  cpSync(made.get(key)!, bare, { recursive: true });
+  return bare;
+}
+
+const kept = mkdtempSync(join(tmpdir(), "workspace-made-"));
+const made = new Map<string, string>();
+afterAll(() => rmSync(kept, { recursive: true, force: true }));
+
+function bareWith(name: string, files: Record<string, string>) {
+  const seed = join(kept, `${made.size}`, name);
   mkdirSync(seed, { recursive: true });
   git(seed, "init", "-q", "-b", "trunk");
   for (const [path, text] of Object.entries({ "a.txt": "a\n", ...files })) {
@@ -63,9 +77,8 @@ function remote(name: string, files: Record<string, string> = {}) {
   }
   git(seed, "add", "-A");
   git(seed, "commit", "-qm", "One");
-  const bare = join(dir, "remote", `${name}.git`);
-  mkdirSync(dirname(bare), { recursive: true });
-  git(dir, "clone", "-q", "--bare", seed, bare);
+  const bare = `${seed}.git`;
+  git(kept, "clone", "-q", "--bare", seed, bare);
   return bare;
 }
 

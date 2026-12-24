@@ -38,6 +38,7 @@ import { memoryTickets } from "./memory-tickets";
 import { memoryRunner } from "./memory-runner";
 import { CODE_HOST, withoutCredentials } from "./settings-fixture";
 import { into } from "./printed";
+import { builtOnce } from "./built-once.ts";
 
 let world = "";
 afterEach(() => rmSync(world, { recursive: true, force: true }));
@@ -63,27 +64,34 @@ const put = (root: string, path: string, text: string) => {
 
 /** An origin whose main has a lock file, and whose refs/pull/7/head
  * changes it and adds a migration; and a checkout of main. */
+const repositoryThat = (change: boolean) =>
+  builtOnce("approval-job-", (dir) => {
+    const origin = join(dir, "origin");
+    mkdirSync(origin);
+    sh(origin, "init", "-q", "-b", "main");
+    put(origin, "package-lock.json", "{}\n");
+    sh(origin, "add", "-A");
+    sh(origin, "commit", "-qm", "base");
+    sh(origin, "checkout", "-qb", "feature");
+    if (change) {
+      put(origin, "package-lock.json", '{\n  "license": "GPL-3.0"\n}\n');
+      put(origin, "services/orders/db/migrations/1.sql", "DROP TABLE x;\n");
+    } else put(origin, "README.md", "hello\n");
+    sh(origin, "add", "-A");
+    sh(origin, "commit", "-qm", "change");
+    const head = sh(origin, "rev-parse", "HEAD");
+    sh(origin, "update-ref", "refs/pull/7/head", head);
+    sh(origin, "checkout", "-q", "main");
+    const checkout = join(dir, "checkout");
+    sh(dir, "clone", "-q", origin, checkout);
+    return { world: dir, checkout, head, dir: join(dir, "approval") };
+  });
+const changed = repositoryThat(true);
+const unchanged = repositoryThat(false);
 function repository(change = true) {
-  world = mkdtempSync(join(tmpdir(), "approval-job-"));
-  const origin = join(world, "origin");
-  mkdirSync(origin);
-  sh(origin, "init", "-q", "-b", "main");
-  put(origin, "package-lock.json", "{}\n");
-  sh(origin, "add", "-A");
-  sh(origin, "commit", "-qm", "base");
-  sh(origin, "checkout", "-qb", "feature");
-  if (change) {
-    put(origin, "package-lock.json", '{\n  "license": "GPL-3.0"\n}\n');
-    put(origin, "services/orders/db/migrations/1.sql", "DROP TABLE x;\n");
-  } else put(origin, "README.md", "hello\n");
-  sh(origin, "add", "-A");
-  sh(origin, "commit", "-qm", "change");
-  const head = sh(origin, "rev-parse", "HEAD");
-  sh(origin, "update-ref", "refs/pull/7/head", head);
-  sh(origin, "checkout", "-q", "main");
-  const checkout = join(world, "checkout");
-  sh(world, "clone", "-q", origin, checkout);
-  return { checkout, head, dir: join(world, "approval") };
+  const { world: at, ...made } = change ? changed() : unchanged();
+  world = at;
+  return made;
 }
 
 const POLICIES = [

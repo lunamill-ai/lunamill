@@ -36,6 +36,7 @@ import { memoryTickets } from "./memory-tickets";
 import { memoryTools } from "./memory-tools";
 import { CODE_HOST_YAML } from "./settings-fixture";
 import { into } from "./printed";
+import { builtOnce } from "./built-once.ts";
 
 let world: string;
 let remote: string;
@@ -52,18 +53,8 @@ const put = (path: string, text: string) => {
   writeFileSync(join(root, path), text);
 };
 
-beforeEach(async () => {
-  world = mkdtempSync(join(tmpdir(), "init-git-"));
-  for (const [name, value] of Object.entries({
-    HOME: world,
-    GIT_CONFIG_GLOBAL: devNull,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_AUTHOR_NAME: "Dev",
-    GIT_AUTHOR_EMAIL: "dev@acme.test",
-    GIT_COMMITTER_NAME: "Dev",
-    GIT_COMMITTER_EMAIL: "dev@acme.test",
-  }))
-    vi.stubEnv(name, value);
+const start = builtOnce("init-git-", (at) => {
+  world = at;
   remote = join(world, "remote.git");
   root = join(world, "checkout");
   git(world, "init", "--quiet", "--bare", "--initial-branch", "main", remote);
@@ -72,6 +63,19 @@ beforeEach(async () => {
   git(root, "add", "--all");
   git(root, "commit", "--quiet", "--message", "Start");
   git(root, "push", "--quiet", "origin", "HEAD:main");
+});
+beforeEach(async () => {
+  for (const [name, value] of Object.entries({
+    GIT_CONFIG_GLOBAL: devNull,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_AUTHOR_NAME: "Dev",
+    GIT_AUTHOR_EMAIL: "dev@acme.test",
+    GIT_COMMITTER_NAME: "Dev",
+    GIT_COMMITTER_EMAIL: "dev@acme.test",
+  }))
+    vi.stubEnv(name, value);
+  start();
+  vi.stubEnv("HOME", world);
   d = await initDeps(root);
 });
 afterEach(() => rmSync(world, { recursive: true, force: true }));

@@ -2,7 +2,7 @@
 // commit is made on GitHub, never pushed. Git is real here, and GitHub is
 // the checkout's own remote behind the REST calls that make a commit, so a
 // test reads what landed there.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -27,6 +27,7 @@ import {
 } from "../src/update.mts";
 import { POLLER_FILE, pollerWorkflow } from "../src/workflow-files.mts";
 import { into } from "./printed";
+import { lunamill } from "./in-process.ts";
 
 const PR = ["--pull-requests"];
 const UPDATE = "lunamill-update/lunamill-0.3.0";
@@ -406,7 +407,7 @@ describe("lunamill update --pull-requests, as an organization's App", () => {
 describe("the command, told whether it acts as the App by LUNAMILL_APP_SLUG", () => {
   /** Runs the command where an organization's poller is, with a `gh` that
    * refuses every commit it is asked to make. */
-  function command(env: Record<string, string>) {
+  async function command(env: Record<string, string>) {
     const repo = repository();
     const bin = join(repo.dir, "bin");
     mkdirSync(bin);
@@ -423,21 +424,16 @@ esac
       { mode: 0o755 },
     );
     const { LUNAMILL_APP_SLUG: _, ...clean } = ENV as Record<string, string>;
-    const r = spawnSync(
-      "node",
-      [join(import.meta.dirname, "..", "bin", "lunamill.js"), "update", ...PR],
-      {
-        cwd: repo.root,
-        encoding: "utf8",
-        env: {
-          ...clean,
-          PATH: `${bin}:${process.env.PATH}`,
-          GITHUB_REPOSITORY: "acme/lunamill-config",
-          GITHUB_EVENT_PATH: "",
-          ...env,
-        },
+    const r = await lunamill(["update", ...PR], {
+      cwd: repo.root,
+      env: {
+        ...clean,
+        PATH: `${bin}:${process.env.PATH}`,
+        GITHUB_REPOSITORY: "acme/lunamill-config",
+        GITHUB_EVENT_PATH: "",
+        ...env,
       },
-    );
+    });
     const pushed = repo.onRemote(["branch", "--list", UPDATE]).toString();
     return {
       code: r.status,
@@ -447,8 +443,8 @@ esac
     };
   }
 
-  it("asks GitHub for the commit when it names the App, and says in one line that GitHub refused it", () => {
-    const r = command({ LUNAMILL_APP_SLUG: "lunamill-acme" });
+  it("asks GitHub for the commit when it names the App, and says in one line that GitHub refused it", async () => {
+    const r = await command({ LUNAMILL_APP_SLUG: "lunamill-acme" });
 
     expect(r).toEqual({
       code: 1,
@@ -460,8 +456,8 @@ esac
 
   it.each([[{}], [{ LUNAMILL_APP_SLUG: "" }]])(
     "commits with git and pushes with %j",
-    (env) => {
-      const r = command(env as Record<string, string>);
+    async (env) => {
+      const r = await command(env as Record<string, string>);
 
       expect(r).toMatchObject({
         code: 0,

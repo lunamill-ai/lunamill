@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { remake, withNewIds, type Remake } from "../src/handoff/remake.mts";
+import { builtOnce } from "./built-once.ts";
 
 const TRAILER = "Co-authored-by: Claude <noreply@anthropic.com>";
 const ENV = {
@@ -34,8 +35,8 @@ let base: string;
 const git = (...args: string[]) => run(work, args).trim();
 const host = (...args: string[]) => run(join(dir, "host.git"), args).trim();
 
-beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "remake-"));
+const start = builtOnce("remake-", (at) => {
+  dir = at;
   work = join(dir, "work");
   run(dir, ["init", "-q", "-b", "trunk", work]);
   writeFileSync(join(work, "a.txt"), "one\n");
@@ -45,6 +46,7 @@ beforeEach(() => {
   run(dir, ["clone", "-q", "--bare", work, "host.git"]);
   git("switch", "-qc", "12-add");
 });
+beforeEach(start);
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 /** Commits a file on the checkout's branch, and gives the commit's ID. */

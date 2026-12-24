@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -22,6 +22,7 @@ import { NotFoundError } from "../src/tickets/types.mts";
 import { BUILT } from "../src/tool-names.mts";
 import { pagesSpecTool } from "./memory-tools";
 import { into } from "./printed";
+import { lunamill, started } from "./in-process.ts";
 
 const ROOT = "/repo";
 
@@ -697,7 +698,6 @@ describe("the four commands", () => {
 // The router is run from source, since the launcher hands a run in another
 // repository to the copy that repository installed.
 describe("the commands' own runner", () => {
-  const CLI = new URL("../src/cli.mts", import.meta.url).pathname;
   let repo: string;
 
   function factory(
@@ -713,9 +713,8 @@ describe("the commands' own runner", () => {
       repo,
       `version: 1\nrepository: o/r\n${CODE_HOST_YAML}\n${settings}`,
     );
-    return spawnSync("node", [CLI, ...args], {
+    return lunamill(args, {
       cwd: join(repo, from),
-      encoding: "utf8",
       input: "TYPED-IN\n",
       env: {
         ...process.env,
@@ -730,8 +729,8 @@ describe("the commands' own runner", () => {
 
   afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
-  it("runs the gate with bash from the root, whatever folder it was run in, and passes both outputs through", () => {
-    const r = factory(
+  it("runs the gate with bash from the root, whatever folder it was run in, and passes both outputs through", async () => {
+    const r = await factory(
       'commands:\n  gate: ["pwd", "echo TO-ERR >&2; exit 3", "echo never"]\n',
       ["gate"],
       "src/deep",
@@ -746,8 +745,10 @@ describe("the commands' own runner", () => {
     );
   });
 
-  it("gives a command no standard input", () => {
-    const r = factory('commands:\n  gate: ["cat", "echo after"]\n', ["gate"]);
+  it("gives a command no standard input", async () => {
+    const r = await factory('commands:\n  gate: ["cat", "echo after"]\n', [
+      "gate",
+    ]);
 
     expect(r.status).toBe(0);
     expect(r.stdout).toBe(
@@ -755,19 +756,18 @@ describe("the commands' own runner", () => {
     );
   });
 
-  it("puts FILE and NAME in test-one's environment", () => {
-    const r = factory(`commands:\n  test-one: 'echo "$FILE|$NAME"; exit 6'\n`, [
-      "test-one",
-      "tests/a.test.ts",
-      "adds two",
-    ]);
+  it("puts FILE and NAME in test-one's environment", async () => {
+    const r = await factory(
+      `commands:\n  test-one: 'echo "$FILE|$NAME"; exit 6'\n`,
+      ["test-one", "tests/a.test.ts", "adds two"],
+    );
 
     expect(r.stdout).toBe("tests/a.test.ts|adds two\n");
     expect(r.status).toBe(6);
   });
 
-  it("puts FILE in end-to-end's environment, each time", () => {
-    const r = factory("commands:\n  end-to-end: 'echo \"$FILE\"'\n", [
+  it("puts FILE in end-to-end's environment, each time", async () => {
+    const r = await factory("commands:\n  end-to-end: 'echo \"$FILE\"'\n", [
       "end-to-end",
       "e2e/home.spec.ts",
       "--times",
@@ -780,17 +780,18 @@ describe("the commands' own runner", () => {
     expect(r.status).toBe(0);
   });
 
-  it("quiets npm's notices for a settings command, unless the caller set npm's log level", () => {
+  it("quiets npm's notices for a settings command, unless the caller set npm's log level", async () => {
     const gate = "commands:\n  gate: ['echo \"level=$npm_config_loglevel\"']\n";
 
-    expect(factory(gate, ["gate"]).stdout).toContain("level=warn\n");
+    expect((await factory(gate, ["gate"])).stdout).toContain("level=warn\n");
     expect(
-      factory(gate, ["gate"], "", { npm_config_loglevel: "info" }).stdout,
+      (await factory(gate, ["gate"], "", { npm_config_loglevel: "info" }))
+        .stdout,
     ).toContain("level=info\n");
   });
 
-  it("puts DO_NOT_TRACK=1 in the spec check's environment", () => {
-    const r = factory(
+  it("puts DO_NOT_TRACK=1 in the spec check's environment", async () => {
+    const r = await factory(
       "specs:\n  type: openspec\n  check: 'echo \"track=$DO_NOT_TRACK\"'\n",
       ["specs", "check"],
     );
@@ -1367,7 +1368,6 @@ describe("lunamill relock and before-cloud-session", () => {
 });
 
 describe("lunamill skill end", () => {
-  const LAUNCHER = join(import.meta.dirname, "..", "bin", "lunamill.js");
   let box = "";
   afterEach(() => rmSync(box, { recursive: true, force: true }));
 
@@ -1375,9 +1375,8 @@ describe("lunamill skill end", () => {
    * of its own, and what is in them afterwards. */
   const ran = (args: string[], telemetry: string) => {
     box = mkdtempSync(join(tmpdir(), "skill-end-"));
-    const r = spawnSync("node", [LAUNCHER, "skill", "end", ...args], {
+    const r = started(["skill", "end", ...args], {
       cwd: box,
-      encoding: "utf8",
       env: {
         PATH: process.env.PATH,
         HOME: box,
@@ -1419,9 +1418,8 @@ describe("lunamill skill end", () => {
     },
   );
 
-  it("is left out of --help", () => {
-    box = mkdtempSync(join(tmpdir(), "skill-end-"));
-    const r = spawnSync("node", [LAUNCHER, "--help"], { encoding: "utf8" });
+  it("is left out of --help", async () => {
+    const r = await lunamill(["--help"]);
     expect(r.stderr).toContain("Usage: lunamill COMMAND");
     expect(r.stderr).not.toMatch(/skill end/);
   });

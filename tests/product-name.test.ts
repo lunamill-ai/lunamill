@@ -32,7 +32,6 @@ const literals = (path: string) => {
     path,
     readFileSync(path, "utf8"),
     ts.ScriptTarget.Latest,
-    true,
   );
   const found: string[] = [];
   const visit = (node: ts.Node) => {
@@ -107,21 +106,28 @@ describe("the product's name", () => {
     "is quoted in the specs and the docs as each command prints it",
     { timeout: 30_000 },
     () => {
-      const printed = SCRIPTS.flatMap(files)
+      const wrong = SCRIPTS.flatMap(files)
         .filter((f) => /\.(m?ts|m?js)$/.test(f) && !/\.test\./.test(f))
         .filter((f) => /lunamill/i.test(readFileSync(f, "utf8")))
         .flatMap((f) => literals(f).split("\n"))
         .map((piece) => piece.trim())
-        .filter((piece) => /lunamill/i.test(piece) && piece.length >= 16);
-      const quotes = ["README.md", "docs", "openspec"]
+        .filter((piece) => /lunamill/i.test(piece) && piece.length >= 16)
+        .flatMap(misquotes);
+      // A misquote has the name in it and is on one line, so the lines
+      // without the name, most of them, are not searched.
+      const quoting = ["README.md", "docs", "openspec"]
         .flatMap(files)
-        .filter((f) => f.endsWith(".md"));
-      const found = quotes.flatMap((f) => {
-        const text = readFileSync(f, "utf8");
-        return [...new Set(printed)]
-          .filter((piece) => misquotes(piece).some((m) => text.includes(m)))
-          .map((piece) => `${f}: ${piece}`);
-      });
+        .filter((f) => f.endsWith(".md"))
+        .flatMap((f) =>
+          readFileSync(f, "utf8")
+            .split("\n")
+            .filter((line) => /lunamill/i.test(line))
+            .map((line) => `${f}: ${line}`),
+        );
+      const all = quoting.join("\n");
+      const found = [...new Set(wrong)]
+        .filter((misquote) => all.includes(misquote))
+        .flatMap((misquote) => quoting.filter((l) => l.includes(misquote)));
       expect(found).toEqual([]);
     },
   );

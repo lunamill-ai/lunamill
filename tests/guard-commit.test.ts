@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { lunamill } from "./in-process.ts";
 import { writeSettings } from "./locked.ts";
 import {
   addsOverride,
@@ -82,9 +83,8 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
  * have no lunamill settings, so a call that gets past the branch check is
  * let through. */
 function hook(command: string, cwd: string) {
-  return spawnSync("node", [LAUNCHER, "guard", "commit"], {
+  return lunamill(["guard", "commit"], {
     input: JSON.stringify({ cwd, tool_input: { command } }),
-    encoding: "utf8",
     // A workflow run's event names the default branch of the repository
     // the tests run in, not of these.
     env: { ...process.env, GITHUB_EVENT_PATH: "" },
@@ -94,86 +94,92 @@ function hook(command: string, cwd: string) {
 describe("lunamill guard commit", () => {
   // These checkouts have no lunamill settings, so a commit the branch check
   // lets through is let through whole.
-  it("reads the branch from the directory a command cds into", () => {
-    const r = hook(`cd ${feature} && git commit -m x`, main);
+  it("reads the branch from the directory a command cds into", async () => {
+    const r = await hook(`cd ${feature} && git commit -m x`, main);
     expect(r.status).toBe(0);
     expect(r.stderr).not.toContain(MAIN_BLOCK);
   });
 
-  it("blocks a commit that cds into a checkout on main", () => {
-    const r = hook(`cd ${main} && git commit -m x`, feature);
+  it("blocks a commit that cds into a checkout on main", async () => {
+    const r = await hook(`cd ${main} && git commit -m x`, feature);
     expect(r.status).toBe(2);
     expect(r.stderr).toContain(MAIN_BLOCK);
   });
 
-  it("reads the branch from git -C's directory", () => {
-    const r = hook(`git -C ${feature} commit -m x`, main);
+  it("reads the branch from git -C's directory", async () => {
+    const r = await hook(`git -C ${feature} commit -m x`, main);
     expect(r.status).toBe(0);
     expect(r.stderr).not.toContain(MAIN_BLOCK);
   });
 
-  it("lets a commit through in a repository Lunamill does not govern, one with no settings", () => {
-    const r = hook("git commit -m x", feature);
+  it("lets a commit through in a repository Lunamill does not govern, one with no settings", async () => {
+    const r = await hook("git commit -m x", feature);
     expect(r.status).toBe(0);
     expect(r.stderr).toBe("");
   });
 
   // The hook blanks quoted text with a $ in it, so it cannot tell where
   // `cd "$D"` goes; it then reads the session's directory, as before.
-  it("blocks a commit after a cd it cannot follow, from main", () => {
-    const r = hook('cd "$D" && git commit -m x', main);
+  it("blocks a commit after a cd it cannot follow, from main", async () => {
+    const r = await hook('cd "$D" && git commit -m x', main);
     expect(r.status).toBe(2);
     expect(r.stderr).toContain(MAIN_BLOCK);
   });
 
-  it("ends a cd at the close of its subshell", () => {
-    const r = hook(`(cd ${feature} && git status) && git commit -m x`, main);
+  it("ends a cd at the close of its subshell", async () => {
+    const r = await hook(
+      `(cd ${feature} && git status) && git commit -m x`,
+      main,
+    );
     expect(r.status).toBe(2);
     expect(r.stderr).toContain(MAIN_BLOCK);
   });
 
-  it("blocks git -c key=value commit on main", () => {
-    const r = hook("git -c user.name=x commit -m x", main);
+  it("blocks git -c key=value commit on main", async () => {
+    const r = await hook("git -c user.name=x commit -m x", main);
     expect(r.status).toBe(2);
     expect(r.stderr).toContain(MAIN_BLOCK);
   });
 
-  it("blocks git -c key=value push to main", () => {
-    const r = hook("git -c http.extraHeader=x push origin main", feature);
+  it("blocks git -c key=value push to main", async () => {
+    const r = await hook("git -c http.extraHeader=x push origin main", feature);
     expect(r.status).toBe(2);
     expect(r.stderr).toContain("pushing to main");
   });
 
   describe("a default branch that is not called main", () => {
-    it("blocks a commit with the default branch checked out, by its name", () => {
-      const r = hook("git commit -m x", develop);
+    it("blocks a commit with the default branch checked out, by its name", async () => {
+      const r = await hook("git commit -m x", develop);
       expect(r.status).toBe(2);
       expect(r.stderr).toContain(
         "develop is checked out. Create a branch from origin/develop first.",
       );
     });
 
-    it("lets a commit through on a branch called main there", () => {
-      const r = hook("git commit -m x", developMain);
+    it("lets a commit through on a branch called main there", async () => {
+      const r = await hook("git commit -m x", developMain);
       expect([r.status, r.stderr]).toEqual([0, ""]);
     });
 
-    it("blocks a push to the default branch, by its name", () => {
-      const r = hook("git push origin develop", developFeature);
+    it("blocks a push to the default branch, by its name", async () => {
+      const r = await hook("git push origin develop", developFeature);
       expect(r.status).toBe(2);
       expect(r.stderr).toContain(
         "pushing to develop. develop only changes through a merged pull request.",
       );
     });
 
-    it("blocks a push of another branch to the default one", () => {
-      const r = hook("git push origin HEAD:refs/heads/develop", developFeature);
+    it("blocks a push of another branch to the default one", async () => {
+      const r = await hook(
+        "git push origin HEAD:refs/heads/develop",
+        developFeature,
+      );
       expect(r.status).toBe(2);
       expect(r.stderr).toContain("pushing to develop.");
     });
 
-    it("lets a push to a branch called main through there", () => {
-      const r = hook("git push origin main", developFeature);
+    it("lets a push to a branch called main through there", async () => {
+      const r = await hook("git push origin main", developFeature);
       expect([r.status, r.stderr]).toEqual([0, ""]);
     });
 
@@ -194,8 +200,8 @@ describe("lunamill guard commit", () => {
       );
     });
 
-    it("reads each checkout's own default branch in one call", () => {
-      const r = hook(
+    it("reads each checkout's own default branch in one call", async () => {
+      const r = await hook(
         `git -C ${developMain} commit -m x && git -C ${main} commit -m x`,
         developFeature,
       );
@@ -340,79 +346,82 @@ describe("lunamill guard commit", () => {
       expect(asked).toBe(0);
     });
 
-    it("lets a commit through, through the hook, in a checkout with no settings and no origin/HEAD", () => {
+    it("lets a commit through, through the hook, in a checkout with no settings and no origin/HEAD", async () => {
       repo = mkdtempSync(join(tmpdir(), "guard-git-branch-"));
       execFileSync("git", ["init", "-q", "-b", "main", repo]);
       execFileSync("git", ["remote", "add", "origin", "https://x.invalid/r"], {
         cwd: repo,
       });
 
-      const r = hook("git commit -m x", repo);
+      const r = await hook("git commit -m x", repo);
 
       expect([r.status, r.stderr]).toEqual([0, ""]);
     });
   });
 
   describe("the override label", () => {
-    const blocked = (command: string) => {
-      const r = hook(command, feature);
+    const blocked = async (command: string) => {
+      const r = await hook(command, feature);
       expect(r.status).toBe(2);
       expect(r.stderr).toContain(OVERRIDE_BLOCK);
     };
 
-    it("blocks adding it with --add-label", () => {
-      blocked("gh pr edit 5 --add-label verdict-override");
+    it("blocks adding it with --add-label", async () => {
+      await blocked("gh pr edit 5 --add-label verdict-override");
     });
 
-    it("blocks adding policy-override, an approver's label too", () => {
-      blocked("gh pr edit 5 --add-label policy-override");
+    it("blocks adding policy-override, an approver's label too", async () => {
+      await blocked("gh pr edit 5 --add-label policy-override");
     });
 
-    it("blocks --add-label written with an equals sign", () => {
-      blocked('gh pr edit 5 --add-label="verdict-override"');
+    it("blocks --add-label written with an equals sign", async () => {
+      await blocked('gh pr edit 5 --add-label="verdict-override"');
     });
 
-    it("blocks it in any letter case, as GitHub matches labels", () => {
-      blocked("gh pr edit 5 --add-label Verdict-Override");
+    it("blocks it in any letter case, as GitHub matches labels", async () => {
+      await blocked("gh pr edit 5 --add-label Verdict-Override");
     });
 
-    it("blocks adding it in a command chained after another", () => {
-      blocked("echo hi && gh pr edit 5 --add-label verdict-override");
+    it("blocks adding it in a command chained after another", async () => {
+      await blocked("echo hi && gh pr edit 5 --add-label verdict-override");
     });
 
-    it("blocks adding it as a labels[] field", () => {
-      blocked(
+    it("blocks adding it as a labels[] field", async () => {
+      await blocked(
         "gh api -X POST repos/o/r/issues/5/labels -f labels[]=verdict-override",
       );
     });
 
-    it("blocks a write to the labels API that names it anywhere", () => {
-      blocked(
+    it("blocks a write to the labels API that names it anywhere", async () => {
+      await blocked(
         `echo '{"labels":["verdict-override"]}' | gh api repos/o/r/issues/5/labels --input -`,
       );
     });
 
-    it("blocks a PUT to the labels API that names it in any field", () => {
-      blocked(
+    it("blocks a PUT to the labels API that names it in any field", async () => {
+      await blocked(
         "gh api --method PUT repos/o/r/issues/5/labels -f x=verdict-override",
       );
     });
 
-    it("allows removing it", () => {
-      const r = hook("gh pr edit 5 --remove-label verdict-override", feature);
+    it("allows removing it", async () => {
+      const r = await hook(
+        "gh pr edit 5 --remove-label verdict-override",
+        feature,
+      );
       expect(r.status).toBe(0);
     });
 
-    it("allows a comment that only mentions it", () => {
-      const r = hook(
+    it("allows a comment that only mentions it", async () => {
+      const r = await hook(
         'gh pr comment 5 --body "the verdict-override label is yours to add"',
         feature,
       );
       expect(r.status).toBe(0);
     });
 
-    it("allows adding another label beside removing it", () => {
-      const r = hook(
+    it("allows adding another label beside removing it", async () => {
+      const r = await hook(
         "gh pr edit 5 --remove-label verdict-override --add-label bug",
         feature,
       );
@@ -515,14 +524,14 @@ describe("lunamill guard commit", () => {
 
     afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
-    it("runs every command, in order, and lets the commit through when all pass", () => {
+    it("runs every command, in order, and lets the commit through when all pass", async () => {
       withLoader(prints(`echo one >> ${LOG}`, `echo two >> ${LOG}`));
-      const r = hook("git commit -m x", repo);
+      const r = await hook("git commit -m x", repo);
       expect(r.status).toBe(0);
       expect(ran()).toEqual(["one", "two"]);
     });
 
-    it("stops at the first command that fails and blocks the commit", () => {
+    it("stops at the first command that fails and blocks the commit", async () => {
       withLoader(
         prints(
           `echo one >> ${LOG}`,
@@ -530,7 +539,7 @@ describe("lunamill guard commit", () => {
           `echo three >> ${LOG}`,
         ),
       );
-      const r = hook("git commit -m x", repo);
+      const r = await hook("git commit -m x", repo);
       expect(r.status).toBe(2);
       expect(r.stderr).toContain(GATE_BLOCK);
       expect(r.stderr).toContain("OUT-9\n");
@@ -540,10 +549,10 @@ describe("lunamill guard commit", () => {
       expect(ran()).toEqual(["one"]);
     });
 
-    it("runs the commands from the repository's root, whatever folder the commit is made in", () => {
+    it("runs the commands from the repository's root, whatever folder the commit is made in", async () => {
       withLoader(prints("pwd > where.txt"));
       mkdirSync(join(repo, "src/deep"), { recursive: true });
-      const r = hook("git commit -m x", join(repo, "src/deep"));
+      const r = await hook("git commit -m x", join(repo, "src/deep"));
       expect(r.status).toBe(0);
       expect(existsSync(join(repo, "src/deep/where.txt"))).toBe(false);
       expect(readFileSync(join(repo, "where.txt"), "utf8").trim()).toBe(
@@ -551,43 +560,43 @@ describe("lunamill guard commit", () => {
       );
     });
 
-    it("gives a command no standard input, so it cannot swallow the commands after it", () => {
+    it("gives a command no standard input, so it cannot swallow the commands after it", async () => {
       withLoader(prints("cat > /dev/null", "echo SECOND-RAN >&2; exit 1"));
-      const r = hook("git commit -m x", repo);
+      const r = await hook("git commit -m x", repo);
       expect(r.status).toBe(2);
       expect(r.stderr).toContain("SECOND-RAN");
     });
 
-    it("blocks a commit on the default branch of the remote the settings name", () => {
+    it("blocks a commit on the default branch of the remote the settings name", async () => {
       withLoader(prints());
       execFileSync("git", ["checkout", "-q", "-b", "main"], { cwd: repo });
-      const r = hook("git commit -m x", repo);
+      const r = await hook("git commit -m x", repo);
       expect(r.status).toBe(2);
       expect(r.stderr).toContain(MAIN_BLOCK);
     });
 
-    it("blocks a commit with the line that names the repository, in a checkout whose settings name a repository no remote has", () => {
+    it("blocks a commit with the line that names the repository, in a checkout whose settings name a repository no remote has", async () => {
       withLoader(prints());
       execFileSync("git", ["remote", "remove", "origin"], { cwd: repo });
-      const r = hook("git commit -m x", repo);
+      const r = await hook("git commit -m x", repo);
       expect(r.status).toBe(2);
       expect(r.stderr).toContain(
         "✗ repository: .lunamill/config.yaml says o/r, and no remote here is o/r. Add the remote, or change the line and run lunamill sync.",
       );
     });
 
-    it("blocks the commit when the settings cannot be read", () => {
+    it("blocks the commit when the settings cannot be read", async () => {
       withLoader("version: 3\nrepository: o/r\n");
-      const r = hook("git commit -m x", repo);
+      const r = await hook("git commit -m x", repo);
       expect(r.status).toBe(2);
       expect(r.stderr).toContain("Lunamill's config could not be read");
       expect(r.stderr).toContain("version: must be 1");
     });
 
-    it("blocks the commit, naming the fix, when the settings changed since the last sync", () => {
+    it("blocks the commit, naming the fix, when the settings changed since the last sync", async () => {
       withLoader(prints(`echo one >> ${LOG}`));
       writeFileSync(join(repo, ".lunamill/config.yaml"), prints());
-      const r = hook("git commit -m x", repo);
+      const r = await hook("git commit -m x", repo);
       expect(r.status).toBe(2);
       expect(r.stderr).toContain(
         ".lunamill/config.yaml changed since the last sync. Run: lunamill sync",
@@ -626,26 +635,26 @@ describe("lunamill guard commit", () => {
       }
       const LOGGED = `echo $(basename $PWD) >> "$(git rev-parse --show-toplevel)/${LOG}"`;
 
-      it("runs a command only in the folders the change touches", () => {
+      it("runs a command only in the folders the change touches", async () => {
         packages(LOGGED, ["packages/api/a.ts"]);
-        const r = hook("git commit -m x", repo);
+        const r = await hook("git commit -m x", repo);
         expect(r.status).toBe(0);
         expect(ran()).toEqual(["api"]);
       });
 
-      it("runs every command when a file no gate command covers changed", () => {
+      it("runs every command when a file no gate command covers changed", async () => {
         packages(LOGGED, ["README.md"]);
-        const r = hook("git commit -m x", repo);
+        const r = await hook("git commit -m x", repo);
         expect(r.status).toBe(0);
         expect(ran()).toEqual(["api", "web"]);
       });
 
-      it("names each folder a command failed in, after running it in each", () => {
+      it("names each folder a command failed in, after running it in each", async () => {
         packages(`${LOGGED}; exit 1`, [
           "packages/api/a.ts",
           "packages/web/a.ts",
         ]);
-        const r = hook("git commit -m x", repo);
+        const r = await hook("git commit -m x", repo);
         expect(r.status).toBe(2);
         expect(ran()).toEqual(["api", "web"]);
         expect(r.stderr).toContain(
@@ -654,11 +663,11 @@ describe("lunamill guard commit", () => {
       });
     });
 
-    it("blocks the commit on a lock that still has before-commit at the top level, saying to sync", () => {
+    it("blocks the commit on a lock that still has before-commit at the top level, saying to sync", async () => {
       withLoader(
         `version: 1\nrepository: o/r\n${CODE_HOST_YAML}\nbefore-commit: ["echo old >> ${LOG}"]\n`,
       );
-      const r = hook("git commit -m x", repo);
+      const r = await hook("git commit -m x", repo);
       expect(r.status).toBe(2);
       expect(r.stderr).toContain(
         ".lunamill/config.lock is from an earlier version of Lunamill. Run: lunamill sync",
@@ -696,9 +705,9 @@ describe("lunamill guard commit", () => {
         );
       }
 
-      it("has that copy check the commit, with the call as it was made", () => {
+      it("has that copy check the commit, with the call as it was made", async () => {
         withOwnCopy(0);
-        const r = hook(`git -C ${repo} commit -m x`, main);
+        const r = await hook(`git -C ${repo} commit -m x`, main);
         expect([r.status, r.stderr]).toEqual([0, ""]);
         expect(JSON.parse(readFileSync(join(repo, ASKED), "utf8"))).toEqual({
           args: ["guard", "commit"],
@@ -710,9 +719,9 @@ describe("lunamill guard commit", () => {
         });
       });
 
-      it("blocks the commit when that copy does, and shows what it said", () => {
+      it("blocks the commit when that copy does, and shows what it said", async () => {
         withOwnCopy(2);
-        const r = hook("git commit -m x", repo);
+        const r = await hook("git commit -m x", repo);
         expect(r.status).toBe(2);
         expect(r.stderr).toContain("OWN-COPY-SAYS-NO");
       });

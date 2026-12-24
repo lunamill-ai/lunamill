@@ -3,6 +3,7 @@
 // the lock, fetching, and the preset commands.
 import { spawnSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -47,6 +48,7 @@ export const read = (root: string, path: string) =>
 const WORLD = mkdtempSync(join(tmpdir(), "factory-presets-"));
 afterAll(() => rmSync(WORLD, { recursive: true, force: true }));
 const REMOTES = join(WORLD, "remotes");
+const EMPTY = join(WORLD, "empty");
 export const CACHE = join(WORLD, "cache");
 export const HOST = "code.test";
 
@@ -75,7 +77,7 @@ export function publish(
   const dir = remoteOf(repo);
   const git = (...args: string[]) => {
     const r = spawnSync("git", args, {
-      cwd: dir,
+      cwd: existsSync(dir) ? dir : WORLD,
       encoding: "utf8",
       env: {
         ...GIT_ENV,
@@ -92,8 +94,10 @@ export function publish(
   };
   if (existsSync(dir)) git("rm", "-r", "--quiet", "--ignore-unmatch", ".");
   else {
-    mkdirSync(dir, { recursive: true });
-    git("init", "--quiet", "--initial-branch", "main");
+    // An empty repository is copied, since every test publishes to its own.
+    if (!existsSync(EMPTY))
+      git("init", "--quiet", "--initial-branch", "main", EMPTY);
+    cpSync(EMPTY, dir, { recursive: true });
   }
   for (const [folder, p] of Object.entries(presets)) {
     const at = folder ? `${folder}/` : "";
@@ -107,7 +111,7 @@ export function publish(
   }
   git("add", "--all");
   git("commit", "--quiet", "--allow-empty", "--message", "Change the presets");
-  return git("rev-parse", "HEAD");
+  return readFileSync(join(dir, ".git/refs/heads/main"), "utf8").trim();
 }
 
 /** What reads the fixture's repositories for `repository`, which follows
