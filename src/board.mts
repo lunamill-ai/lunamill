@@ -398,7 +398,7 @@ export type Plan = {
   itemId: string | null;
   derived: Derived;
   /** The cost markers' sum as subscription dollars, or null when there are
-   * none. */
+   * none or it rounds to nothing. */
   cost: number | null;
   /** The column to move the card to, or null when it stays. */
   column: string | null;
@@ -438,10 +438,10 @@ export function planSync(
       snapshot.across?.get(issue.key),
     );
     const listPrice = issueCost(issue, everyPull);
+    // Null when it rounds to nothing, as when the session's model has no
+    // price: a card that says $0.00 reads as free.
     const cost =
-      listPrice === null
-        ? null
-        : Math.round(subscriptionDollars(listPrice) * 100) / 100;
+      Math.round(subscriptionDollars(listPrice ?? 0) * 100) / 100 || null;
     const item = board.items.get(issue.key);
     const base = {
       key: issue.key,

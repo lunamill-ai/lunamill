@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { requestPrice } from "../src/lib/pricing.mts";
+import { PRICES as SERVER_PRICES } from "../packages/telemetry/src/prices.mts";
+import { PRICES, requestPrice } from "../src/lib/pricing.mts";
 import {
   costNote,
   noteText,
@@ -51,6 +52,26 @@ describe("requestPrice", () => {
         output: 5_000_000,
       }),
     ).toBeCloseTo(4 * 1 + 5 * 2 + 8 * 3 + 0.2 * 4 + 20 * 5);
+  });
+
+  it.each([
+    ["claude-opus-5-6", 4 * 1 + 5 * 2 + 8 * 3 + 0.2 * 4 + 20 * 5],
+    ["claude-sonnet-5-6", 2 * 1 + 2.5 * 2 + 4 * 3 + 0.1 * 4 + 10 * 5],
+    ["claude-sonnet-5", 2 * 1 + 2.5 * 2 + 4 * 3 + 0.2 * 4 + 10 * 5],
+  ])("prices %s", (model, dollars) => {
+    expect(
+      requestPrice(model, {
+        input: 1_000_000,
+        cacheWrite5m: 2_000_000,
+        cacheWrite1h: 3_000_000,
+        cacheRead: 4_000_000,
+        output: 5_000_000,
+      }),
+    ).toBeCloseTo(dollars);
+  });
+
+  it("lists the same prices as the server's table", () => {
+    expect(PRICES).toEqual(SERVER_PRICES);
   });
 
   it("bills a Haiku request over 100,000 prompt tokens at the higher rates", () => {
