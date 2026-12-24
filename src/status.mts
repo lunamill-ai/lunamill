@@ -911,9 +911,10 @@ export function tokenReader(
   };
 }
 
-/** `lunamill status [--watch]`, and `lunamill session-start`'s second half. */
-export async function run(argv: string[]): Promise<number> {
-  const code = await main(argv, {
+/** What `run` gives `main`: the repository's own tickets and pull
+ * requests, and this terminal. */
+function runDeps(hook: boolean): Deps {
+  return {
     source: async (settings, target) => {
       const { tickets } = await openTickets(settings, target);
       const codeHost = openCodeHost(target.repository, settings.codeHost.type);
@@ -937,8 +938,7 @@ export async function run(argv: string[]): Promise<number> {
       };
     },
     now: () => new Date(),
-    out: say.printersFor(argv.includes("--hook") ? "session-start" : "status")
-      .out,
+    out: say.printersFor(hook ? "session-start" : "status").out,
     sleep,
     write: (text) => say.write(text),
     onInterrupt: (leave) => {
@@ -951,7 +951,36 @@ export async function run(argv: string[]): Promise<number> {
     style: terminalStyle,
     settings: () => loadSettings(),
     env: process.env,
+  };
+}
+
+/** Each ticket's state as `status --hook` prints it, held rather than
+ * printed, for `lunamill session-start`: its lines as the plain printer
+ * writes them, the exit, and whether they are the line that says the
+ * config can't be read. Returns, and does not exit. */
+export async function hookOutput(
+  d: Deps = runDeps(true),
+): Promise<{ code: number; lines: string[]; config: boolean }> {
+  const lines: string[] = [];
+  let config = false;
+  const code = await main(["--hook"], {
+    ...d,
+    out: (line) => lines.push(say.render(line, false)),
+    settings: async () => {
+      try {
+        return await d.settings();
+      } catch (error) {
+        if (error instanceof SettingsError) config = true;
+        throw error;
+      }
+    },
   });
+  return { code, lines, config };
+}
+
+/** `lunamill status [--watch]`, and `lunamill status --hook`. */
+export async function run(argv: string[]): Promise<number> {
+  const code = await main(argv, runDeps(argv.includes("--hook")));
   // The hook's time limit leaves its read pending; exit rather than wait on it.
   process.exit(code);
 }
