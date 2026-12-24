@@ -1,6 +1,6 @@
 # What is sent
 
-_Early access: lunamill.ai is invite-only for now._
+_Early access: app.lunamill.ai is invite-only for now._
 
 This page lists every field [usage reporting](README.md) sends, who can see
 it, and what is never sent. Each fact goes as one event, such as this request

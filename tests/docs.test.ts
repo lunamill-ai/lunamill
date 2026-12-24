@@ -1958,13 +1958,13 @@ describe("the docs on usage reporting", () => {
     expect(readdirSync(join(PACKAGE, "docs/usage")).sort()).toEqual(PAGES);
   });
 
-  it("say on each page's third line that lunamill.ai is invite-only", () => {
+  it("say on each page's third line that app.lunamill.ai is invite-only", () => {
     const without = pages()
       .filter((page) => page.startsWith("docs/usage/"))
       .filter(
         (page) =>
           read(page).split("\n")[2] !==
-          "_Early access: lunamill.ai is invite-only for now._",
+          "_Early access: app.lunamill.ai is invite-only for now._",
       );
     expect(without).toEqual([]);
   });

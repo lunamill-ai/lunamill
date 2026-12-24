@@ -1,6 +1,6 @@
 # Usage from builds in the cloud
 
-_Early access: lunamill.ai is invite-only for now._
+_Early access: app.lunamill.ai is invite-only for now._
 
 Send what your builds, reviews, and answers in the cloud cost to
 [your dashboard](dashboard.md), beside what your machine sends. They use a

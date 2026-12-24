@@ -1,6 +1,6 @@
 # Usage reporting
 
-_Early access: lunamill.ai is invite-only for now._
+_Early access: app.lunamill.ai is invite-only for now._
 
 See what each ticket cost, and how long agents worked on it, on
 [your dashboard](dashboard.md). Reporting is off until you sign in, and it

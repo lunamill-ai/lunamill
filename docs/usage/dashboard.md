@@ -1,6 +1,6 @@
 # The dashboard
 
-_Early access: lunamill.ai is invite-only for now._
+_Early access: app.lunamill.ai is invite-only for now._
 
 [app.lunamill.ai](https://app.lunamill.ai) shows what your tickets cost and
 where the time went, from what [usage reporting](README.md) sends. Sign in with the code host account you used for
