@@ -8,9 +8,9 @@ import { fetchTransport, type Transport } from "../tickets/transport.mts";
 import { githubCodeHost } from "./github.mts";
 import type { CodeHost } from "./types.mts";
 
-/** What the token may do there: only read, or write its tickets and start
- * its runs as well. It may never push. */
-export type Access = "read" | "write";
+/** What the token may do there: only read its files, only read, or write
+ * its tickets and start its runs as well. It may never push. */
+export type Access = "contents" | "read" | "write";
 
 type Env = Record<string, string | undefined>;
 
@@ -36,11 +36,25 @@ async function tokenFor(
   env: Env,
   o: Clock,
 ): Promise<string | null> {
-  // A step that only reads says so, whatever its code asks for.
-  const may = env.LUNAMILL_ACROSS === "read" ? "read" : access;
+  const app = await appTokenFor(repository, access, env, o);
+  return app ?? env.LUNAMILL_BUILD_TOKEN ?? null;
+}
+
+/** The app's token for `repository`, or null where no app's key reaches
+ * the step. */
+async function appTokenFor(
+  repository: string,
+  access: Access,
+  env: Env,
+  o: Clock,
+): Promise<string | null> {
+  // A step that only reads says so, whatever its code asks for, and never
+  // widens what reads less.
+  const may =
+    env.LUNAMILL_ACROSS === "read" && access === "write" ? "read" : access;
   const clientId = env.LUNAMILL_APP_CLIENT_ID;
   const key = env.LUNAMILL_APP_PRIVATE_KEY;
-  if (!clientId || !key) return env.LUNAMILL_BUILD_TOKEN ?? null;
+  if (!clientId || !key) return null;
   const name = `${may} ${repository}`;
   const had = kept.get(name);
   if (had && o.now() - had.at < KEPT_MS) return had.token;
@@ -52,6 +66,19 @@ async function tokenFor(
   });
   kept.set(name, { at: o.now(), token });
   return token;
+}
+
+/** A token of the app's that can only read the files of `repository`, a
+ * preset's, for the check of a pull request's pins, or null where no app's
+ * key reaches the step: then the run's own sign-in reads it, as a person's
+ * build token reads what that person can. Throws when the app cannot make
+ * one, saying why. */
+export async function presetToken(
+  repository: string,
+  env: Env = process.env,
+  o: Clock = LIVE,
+): Promise<string | null> {
+  return appTokenFor(repository, "contents", env, o);
 }
 
 /** How `repository` is reached, or null with nothing to reach it with. */

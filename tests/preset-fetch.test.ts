@@ -2,8 +2,8 @@
 // newest commit, one commit in the cache, the sign-in each owner's is read
 // with, and what `lunamill update` and the check of a moved pin are built
 // from.
-import { existsSync, rmSync } from "node:fs";
-import { devNull } from "node:os";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
 import { load } from "js-yaml";
 import { afterEach, describe, expect, it } from "vitest";
@@ -20,6 +20,7 @@ import {
   newestCommit,
   pinAt,
   pinFaults,
+  pinFaultsSignedIn,
   presetDiffers,
   runGit,
   sameOwner,
@@ -35,6 +36,7 @@ import {
   fetching,
   HOST,
   install,
+  installAcme,
   NODE,
   own,
   publish,
@@ -771,6 +773,112 @@ describe("what is wrong with a lock's pins beside the base lock's", () => {
       ),
     ).toHaveLength(2);
     expect(unread).toEqual([]);
+  });
+});
+
+describe("the check of a lock's pins, under a token made for each preset's repository", () => {
+  const LOCK = ".lunamill/config.lock";
+  const caches: string[] = [];
+  afterEach(() => {
+    for (const c of caches.splice(0))
+      rmSync(c, { recursive: true, force: true });
+  });
+  /** A reader that records the token each git call signs in with, and a
+   * maker that records each repository a token is asked for. */
+  const reading = (repository = "acme/billing", fails = new Set<string>()) => {
+    const signedIn: (string | undefined)[] = [];
+    const asked: string[] = [];
+    const git: Git = (args, o) => {
+      signedIn.push(o.env.LUNAMILL_PRESET_TOKEN);
+      return runGit(args, o);
+    };
+    const tokenOf = async (repo: string) => {
+      asked.push(repo);
+      if (fails.has(repo))
+        throw new Error(
+          `Lunamill's app for acme is not installed on ${repo}. An owner of acme adds it: https://github.com/organizations/acme/settings/installations`,
+        );
+      return `ghs_${repo.split("/")[1]}`;
+    };
+    // A cache of its own, so the check downloads what an earlier read left.
+    const cache = mkdtempSync(join(tmpdir(), "preset-cache-"));
+    caches.push(cache);
+    const d = {
+      ...fetching(repository, { PATH: process.env.PATH, GH_TOKEN: "ghp_run" }),
+      git,
+      cache,
+    };
+    return { d, signedIn, asked, tokenOf };
+  };
+
+  it("reads a new pin of the same owner with its repository's own token, before the run's, and asks for it once for several presets of one repository", async () => {
+    root = repo(own([]));
+    installAcme(root);
+    const pins = pinsOf(read(root, LOCK), load);
+    expect(pins.map((p) => p.name)).toEqual([ACME, NODE]);
+    const r = reading();
+    expect(await pinFaultsSignedIn(r.d, pins, [], load, r.tokenOf)).toEqual([]);
+    expect(r.asked).toEqual([REPO]);
+    expect(r.signedIn.length).toBeGreaterThan(0);
+    expect(new Set(r.signedIn)).toEqual(new Set(["ghs_lunamill-config"]));
+  });
+
+  it("reads a moved pin the same way, and asks for nothing for a pin the base has as it is", async () => {
+    root = repo(own([ACME]));
+    install(root, REPO, BASE);
+    const pins = pinsOf(read(root, LOCK), load);
+    const same = reading();
+    expect(
+      await pinFaultsSignedIn(same.d, pins, pins, load, same.tokenOf),
+    ).toEqual([]);
+    expect(same.asked).toEqual([]);
+    const moved = reading();
+    const base = [{ ...pins[0]!, commit: "0".repeat(40) }];
+    expect(
+      await pinFaultsSignedIn(moved.d, pins, base, load, moved.tokenOf),
+    ).toEqual([]);
+    expect(moved.asked).toEqual([REPO]);
+  });
+
+  it("asks for no token for another owner's preset", async () => {
+    root = repo(own([ACME]));
+    install(root, REPO, BASE);
+    const pins = pinsOf(read(root, LOCK), load);
+    const r = reading("other/billing");
+    expect(await pinFaultsSignedIn(r.d, pins, [], load, r.tokenOf)).toEqual([]);
+    expect(r.asked).toEqual([]);
+    expect(new Set(r.signedIn)).toEqual(new Set([undefined]));
+  });
+
+  it("is the run's own sign-in where no token is made", async () => {
+    root = repo(own([ACME]));
+    install(root, REPO, BASE);
+    const pins = pinsOf(read(root, LOCK), load);
+    const r = reading();
+    expect(
+      await pinFaultsSignedIn(r.d, pins, [], load, async () => null),
+    ).toEqual([]);
+    expect(new Set(r.signedIn)).toEqual(new Set(["ghp_run"]));
+  });
+
+  it("names a preset whose token could not be made, reads nothing of it, and still checks the others", async () => {
+    root = repo(own([]));
+    install(root, REPO, BASE);
+    const second = publish("acme/second", BASE);
+    const pins = [
+      ...pinsOf(read(root, LOCK), load),
+      {
+        ...pinAt(fetching(), "acme/second", second, load),
+        settings: { "pr-review": { rounds: 9 } },
+      },
+    ];
+    const r = reading("acme/billing", new Set([REPO]));
+    expect(await pinFaultsSignedIn(r.d, pins, [], load, r.tokenOf)).toEqual([
+      `${LOCK}: ${REPO} at ${pins[0]!.commit.slice(0, 7)} could not be read to check it: Lunamill's app for acme is not installed on ${REPO}. An owner of acme adds it: https://github.com/organizations/acme/settings/installations`,
+      `${LOCK}: acme/second at ${second.slice(0, 7)} does not match what that commit holds. Run: lunamill update`,
+    ]);
+    expect(r.asked).toEqual([REPO, "acme/second"]);
+    expect(new Set(r.signedIn)).toEqual(new Set(["ghs_second"]));
   });
 });
 

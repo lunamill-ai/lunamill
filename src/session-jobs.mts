@@ -28,7 +28,7 @@ import {
   sandboxSettings,
   sessionCommand,
 } from "./agent/claude-code-session.mts";
-import { acrossGitEnv } from "./code-host/across.mts";
+import { acrossGitEnv, presetToken } from "./code-host/across.mts";
 import { openCodeHost, reachCodeHost } from "./code-host/index.mts";
 import { startMarker } from "./poller.mts";
 import { linkLines } from "./ticket-repositories.mts";
@@ -39,7 +39,7 @@ import { BUNDLE_LIMIT, type RunFile } from "./handoff/index.mts";
 import type { Kind } from "./handoff/requests.mts";
 import { ownLinks } from "./lib/pull-tickets.mts";
 import { LOCK_FILE, pinsOf } from "./preset.mts";
-import { fetchDeps, fileAt, pinFaults } from "./preset-fetch.mts";
+import { fetchDeps, fileAt, pinFaultsSignedIn } from "./preset-fetch.mts";
 import {
   conflicting,
   main as prMain,
@@ -191,18 +191,22 @@ async function runPrepare(argv: string[], env: Env): Promise<number> {
         [],
         () => on.codeHost.defaultBranch(),
       ),
-    pinFaults(commit) {
+    // Each preset's repository the pull request's lock reads is read with a
+    // token that can only read it, not the run's, whose list comes from the
+    // default branch's lock.
+    async pinFaults(commit) {
       const at = (ref: string) =>
         pinsOf(
           readEither((p) => fileAt(repoRoot(), ref, p), LOCK_FILE)?.text ??
             null,
           load,
         );
-      return pinFaults(
+      return pinFaultsSignedIn(
         fetchDeps(w.repository, w.settings.codeHost.type),
         at(commit),
         at("HEAD"),
         load,
+        (repo) => presetToken(repo),
       );
     },
     git: (args) => git(repoRoot(), args),

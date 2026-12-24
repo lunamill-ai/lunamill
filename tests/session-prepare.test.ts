@@ -132,7 +132,7 @@ function world(
       return { code, lines };
     },
     deps: async (on) => on.codeHost.listOpen(),
-    pinFaults: () => [],
+    pinFaults: async () => [],
     git: (args) => git(checkout, ...args),
     claimOf: () => "IC_1",
     committer: { name: "factory[bot]", email: "1+factory[bot]@example.com" },
@@ -344,7 +344,7 @@ describe("a run on a pull request", () => {
   it("is not reviewed while its lock claims what no preset holds", async () => {
     const sha = pushed("12-work");
     const w = world({ pulls: [pull(sha)] });
-    w.d.pinFaults = (commit) => (commit === sha ? ["a forged pin"] : []);
+    w.d.pinFaults = async (commit) => (commit === sha ? ["a forged pin"] : []);
     await expect(prepare("review", "31", w.d)).rejects.toThrow("a forged pin");
   });
 
