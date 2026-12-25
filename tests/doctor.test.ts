@@ -1975,4 +1975,21 @@ describe("lunamill doctor, the telemetry key in GitHub Actions", () => {
     expect(out).not.toContain(MISSING);
     expect(out).not.toContain(SET);
   });
+
+  it.each([
+    ["none stored", SECRETS],
+    ["one stored", { ...SECRETS, LUNAMILL_TELEMETRY_TOKEN: "x" }],
+  ])(
+    "prints neither line, with %s, for a repository whose config turns telemetry off",
+    async (_what, secrets) => {
+      const { run, out } = doctor({
+        raw: { "pr-review": true, telemetry: false },
+        secrets,
+        env: signedIn(),
+      });
+      await run();
+      expect(out).not.toContain(MISSING);
+      expect(out).not.toContain(SET);
+    },
+  );
 });

@@ -1,7 +1,8 @@
 // What a cloud run records, sent from Publish: the session job has no
 // network and never holds the key, so Publish sends for it, from what its
 // job read of the session's transcripts, as it posts the cost note. With no
-// LUNAMILL_TELEMETRY_TOKEN in Publish's environment, it sends nothing.
+// LUNAMILL_TELEMETRY_TOKEN in Publish's environment, or telemetry off in the
+// config of the default branch, which its job runs in, it sends nothing.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Outcome } from "@lunamill-ai/telemetry";
@@ -12,7 +13,7 @@ import { emit, loadTelemetry, notRecorded } from "./emit.mts";
 import { pullEvents, readPull } from "./pulls.mts";
 import type { Tokens } from "../lib/pricing.mts";
 import type { Run } from "../lib/runs.mts";
-import { recording } from "./record.mts";
+import { recordingHere } from "./record.mts";
 import { runEventsOf, workEvent, type Ids } from "./session-send.mts";
 import { spoolDir } from "./settings.mts";
 import { Spool } from "./spool.mts";
@@ -186,7 +187,7 @@ export async function recordRun(
 ): Promise<string[]> {
   const notSent = (reason: string) => `Usage not sent: ${reason}.`;
   try {
-    if (!recording(env)) return [];
+    if (!(await recordingHere(env, deps))) return [];
     const { events, notes } = runEvents(
       run,
       {
@@ -222,7 +223,7 @@ export async function sendPull(
   deps: Partial<EmitDeps> = {},
 ): Promise<string | null> {
   try {
-    if (!recording(env)) return null;
+    if (!(await recordingHere(env, deps))) return null;
     const ids = await (deps.load ?? loadTelemetry)();
     const events = pullEvents(await readPull(host, n), { repo, ids });
     const sent = await emit(events, { env, ...deps });

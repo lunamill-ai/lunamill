@@ -2694,6 +2694,64 @@ describe("lunamill init --org, the usage of builds in the cloud", () => {
     expect(s.confirms.map((c) => c.message)).not.toContain(QUESTION);
   });
 
+  describe("with a preset that turns telemetry off", () => {
+    const quiet = (
+      telemetry: string,
+      over: Partial<Seed> = {},
+      confirm = [false],
+    ) =>
+      setup({
+        env: SENDING,
+        org: {
+          ...DONE,
+          repositories: {
+            "lunamill-config": {
+              ...CONFIG,
+              files: {
+                ...CONFIG.files,
+                "lunamill-preset.yaml": `${PRESET}${telemetry}`,
+              },
+            },
+          },
+          ...over,
+        },
+        answers: { confirm },
+      });
+    const OFF_ROW =
+      "  usage     off: lunamill-preset.yaml sets telemetry: false. The secret stays stored for repositories that set telemetry: true.";
+
+    it.each([
+      ["in one line", "telemetry: false\n"],
+      ["in a block", "telemetry:\n  enabled: false\n"],
+    ])("asks nothing and says nothing about usage, %s", async (_, off) => {
+      const s = quiet(off);
+      expect(await s.run()).toBe(0);
+      expect(s.out).toContain("✓ acme is set up. Nothing to do.");
+      expect(s.confirms.map((c) => c.message)).not.toContain(QUESTION);
+      expect(s.requested).toEqual([]);
+      expect(s.out.join("\n")).not.toMatch(/usage|lunamill\.ai/);
+    });
+
+    it("asks with a preset that sets detail alone", async () => {
+      const s = quiet("telemetry:\n  detail: stages\n", {}, [
+        false,
+        false,
+        false,
+      ]);
+      await s.run();
+      expect(s.confirms.map((c) => c.message)).toContain(QUESTION);
+    });
+
+    it("says usage is off, and why the secret stays, where the organization stores one", async () => {
+      const s = quiet("telemetry: false\n", {
+        secrets: [...DONE.secrets!, "LUNAMILL_TELEMETRY_TOKEN"],
+      });
+      expect(await s.run()).toBe(0);
+      expect(s.out.filter((l) => l.startsWith("  usage "))).toEqual([OFF_ROW]);
+      expect(s.confirms.map((c) => c.message)).not.toContain(QUESTION);
+    });
+  });
+
   it("says usage is on before the plan when there is other work", async () => {
     const s = setup({
       env: SENDING,

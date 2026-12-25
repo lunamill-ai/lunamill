@@ -19,6 +19,7 @@ import {
   main,
   approverReviewsToWork,
   reviewExpected,
+  run,
   withAgentMark,
   type Deps,
   type Report,
@@ -31,7 +32,8 @@ import {
 } from "./memory-code-host";
 import { memoryRunner, type MemoryRunnerOptions } from "./memory-runner";
 import { memoryTickets } from "./memory-tickets";
-import { record, recording, recordPull } from "../src/telemetry/record.mts";
+import { loseLock, repositoryAt } from "./telemetry-repository";
+import { record, recordingHere, recordPull } from "../src/telemetry/record.mts";
 import { readClock } from "../src/lib/clock.mts";
 import { Spool } from "../src/telemetry/spool.mts";
 
@@ -42,7 +44,7 @@ vi.mock("../src/telemetry/record.mts", async (original) => {
   return {
     ...real,
     record: vi.fn(real.record),
-    recording: vi.fn(real.recording),
+    recordingHere: vi.fn(real.recordingHere),
     recordPull: vi.fn(real.recordPull),
   };
 });
@@ -884,6 +886,26 @@ describe("the pull-request commands", () => {
         issue: "7",
         pr: 12,
         stage: "answer",
+      });
+    });
+
+    it("keeps back the window it closes in a repository whose telemetry is off, and notes it on the clock with the pull request", async () => {
+      const { d, out } = withCost([{ number: 12 }]);
+      machine.sessions.quietHere = async () => true;
+
+      expect(await main(["cost", "12"], d)).toBe(0);
+
+      expect(out).toEqual(["posted"]);
+      expect(machine.sent[0]!.windows).toEqual([
+        expect.objectContaining({ pr: 12, quiet: true }),
+      ]);
+      expect(clocks.get("s1")).toEqual({
+        issue: "7",
+        pr: 12,
+        stage: "build",
+        start: "2026-11-14T12:00:00.000Z",
+        prRepo: "acme/widgets",
+        prQuiet: true,
       });
     });
 
@@ -1975,7 +1997,7 @@ describe("which ticket a pull request's events name", () => {
   beforeEach(() => {
     vi.mocked(record).mockReset().mockResolvedValue(undefined);
     vi.mocked(recordPull).mockReset().mockResolvedValue(undefined);
-    vi.mocked(recording).mockReset().mockReturnValue(true);
+    vi.mocked(recordingHere).mockReset().mockResolvedValue(true);
     // The session's clock is on another ticket, as it was when #31 and #33
     // were charged to #23.
     vi.mocked(readClock)
@@ -1985,7 +2007,7 @@ describe("which ticket a pull request's events name", () => {
   afterEach(() => {
     errors = [];
     vi.mocked(record).mockReset();
-    vi.mocked(recording).mockReset();
+    vi.mocked(recordingHere).mockReset();
     vi.mocked(readClock).mockReset();
   });
 
@@ -2086,7 +2108,7 @@ describe("which ticket a pull request's events name", () => {
 
     it("sends nothing, and says so, with telemetry off", async () => {
       quiet();
-      vi.mocked(recording).mockReturnValue(false);
+      vi.mocked(recordingHere).mockResolvedValue(false);
       const { d, out } = session();
 
       expect(await main(["ticket", "7", "9"], d)).toBe(1);
@@ -2096,6 +2118,38 @@ describe("which ticket a pull request's events name", () => {
       ]);
       expect(recorded()).toEqual([]);
     });
+
+    it.each([
+      ["turns telemetry off", () => {}],
+      ["can't be read", loseLock],
+    ])(
+      "sends nothing, and says so, where the repository's config %s",
+      async (_, spoil) => {
+        quiet();
+        const real = await vi.importActual<
+          typeof import("../src/telemetry/record.mts")
+        >("../src/telemetry/record.mts");
+        vi.mocked(recordingHere).mockImplementation(real.recordingHere);
+        vi.stubEnv("LUNAMILL_TELEMETRY", "");
+        const root = repositoryAt(
+          mkdtempSync(join(tmpdir(), "pr-off-")),
+          "telemetry: false\n",
+        );
+        onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+        spoil(root);
+        vi.stubEnv("LUNAMILL_TELEMETRY_TOKEN", "lmk_1");
+        vi.stubEnv("XDG_CONFIG_HOME", root);
+        const here = process.cwd();
+        process.chdir(root);
+        onTestFinished(() => process.chdir(here));
+
+        expect(await run(["ticket", "7", "9"])).toBe(1);
+        expect(errors).toEqual([
+          "✗ Telemetry is off. lunamill telemetry status says why.",
+        ]);
+        expect(recorded()).toEqual([]);
+      },
+    );
 
     it.each([
       ["a number that is no pull request", ["13", "9"], "13"],

@@ -102,6 +102,7 @@ describe("parseSettings", () => {
       testReviewersWritten: false,
       mockupsOff: false,
       prReview: { enabled: false, rounds: 2 },
+      telemetry: { enabled: true, detail: "skills" },
       merge: {
         automatic: { allow: [], deny: [], commands: [] },
         approvalPolicies: [LUNAMILL_POLICY],
@@ -149,6 +150,42 @@ describe("parseSettings", () => {
       [{ commands: [] }, "pr-review.commands: unknown key"],
     ])("fails on the block %j, naming its key", (value, message) => {
       expect(() => parse({ ...MINIMAL, "pr-review": value })).toThrow(
+        `.lunamill/config.yaml: ${message}`,
+      );
+    });
+  });
+
+  describe("whether usage about the repository may be sent", () => {
+    it.each([
+      [true, { enabled: true, detail: "skills" }],
+      [false, { enabled: false, detail: "skills" }],
+      [{ enabled: false }, { enabled: false, detail: "skills" }],
+      [{ detail: "stages" }, { enabled: true, detail: "stages" }],
+      [
+        { enabled: false, detail: "skills" },
+        { enabled: false, detail: "skills" },
+      ],
+    ])("reads telemetry: %j", (value, read) => {
+      expect(parse({ ...MINIMAL, telemetry: value }).telemetry).toEqual(read);
+    });
+
+    it.each([null, {}, "off", 0, ["enabled"]])(
+      "fails on %j, saying how to turn it off",
+      (value) => {
+        expect(() => parse({ ...MINIMAL, telemetry: value })).toThrow(
+          ".lunamill/config.yaml: telemetry: must be true, false, or a block of enabled and detail: write telemetry: false to turn it off",
+        );
+      },
+    );
+
+    it.each([
+      [{ enabled: "off" }, "telemetry.enabled: must be true or false"],
+      [{ enabled: null }, "telemetry.enabled: must be true or false"],
+      [{ detail: "none" }, "telemetry.detail: must be skills or stages"],
+      [{ detail: null }, "telemetry.detail: must be skills or stages"],
+      [{ level: 1 }, "telemetry.level: unknown key"],
+    ])("fails on the block %j, naming its key", (value, message) => {
+      expect(() => parse({ ...MINIMAL, telemetry: value })).toThrow(
         `.lunamill/config.yaml: ${message}`,
       );
     });
@@ -1749,6 +1786,9 @@ describe("lunamill config explain", () => {
       pr-review:
         enabled: true
         rounds: 3
+      telemetry:
+        enabled: true                                                              # default
+        detail: skills                                                             # default
       merge:
         automatic:
           allow: []                                                                # default
@@ -1808,6 +1848,25 @@ describe("lunamill config explain", () => {
       expect(r.out.join("\n")).not.toContain("# pr-review");
     },
   );
+
+  it.each<[string[], [string, string]]>([
+    [["telemetry: false"], ["  enabled: false", "  detail: skills +# default"]],
+    [
+      ["telemetry:", "  detail: stages"],
+      ["  enabled: true +# default", "  detail: stages"],
+    ],
+  ])("prints telemetry %j as a block of both keys", async (written, lines) => {
+    const r = await explain([
+      "version: 1",
+      "repository: owner/name",
+      CODE_HOST_YAML,
+      ...written,
+    ]);
+    const at = r.out.indexOf("telemetry:");
+    expect(r.out.slice(at + 1, at + 3)).toEqual(
+      lines.map((l) => expect.stringMatching(new RegExp(`^${l}$`))),
+    );
+  });
 
   it("marks as yours a part written as one word", async () => {
     const r = await explain([
@@ -2353,6 +2412,18 @@ describe("main", () => {
       `${CODE_HOST_YAML}\npr-review: {}`,
       ".lunamill/config.yaml: pr-review: must be true or false: write pr-review: true to turn the review on",
     ],
+    [
+      `${CODE_HOST_YAML}\ntelemetry:`,
+      ".lunamill/config.yaml: telemetry: must be true, false, or a block of enabled and detail: write telemetry: false to turn it off",
+    ],
+    [
+      `${CODE_HOST_YAML}\ntelemetry: off`,
+      ".lunamill/config.yaml: telemetry: must be true, false, or a block of enabled and detail: write telemetry: false to turn it off",
+    ],
+    [
+      `${CODE_HOST_YAML}\ntelemetry:\n  detail: none`,
+      ".lunamill/config.yaml: telemetry.detail: must be skills or stages",
+    ],
   ])("fails the check on %s", async (written, message) => {
     const { d, err } = deps({
       readFile: () => `version: 1\nrepository: a/b\n${written}\n`,
@@ -2470,6 +2541,14 @@ describe("main", () => {
       ["", "pr-review.enabled", "false"],
       ["pr-review: true", "pr-review.enabled", "true"],
       ["", "pr-review.rounds", "2"],
+      ["", "telemetry", "on"],
+      ["telemetry: false", "telemetry", "off"],
+      ["telemetry:\n  enabled: false", "telemetry", "off"],
+      ["telemetry:\n  detail: stages", "telemetry", "on"],
+      ["telemetry: false", "telemetry.enabled", "false"],
+      ["", "telemetry.enabled", "true"],
+      ["", "telemetry.detail", "skills"],
+      ["telemetry:\n  detail: stages", "telemetry.detail", "stages"],
       ["pr-review:\n  rounds: 3", "pr-review.rounds", "3"],
       ["", "cloud.runner", "github-actions"],
       ["", "cloud.max-minutes.build", "230"],

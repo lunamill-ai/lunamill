@@ -1,6 +1,7 @@
 // The events Lunamill's own commands record, each from what the command
-// already knows. Each returns quietly when telemetry is off or there is no
-// key, before reading anything.
+// already knows. Each returns quietly when telemetry is off, on this machine
+// or in the repository's config, or there is no key, before reading anything
+// of the code host's or the ticket system's.
 import type { Stage } from "@lunamill-ai/telemetry";
 import type { CodeHost } from "../code-host/types.mts";
 import type { Tickets, Key } from "../tickets/types.mts";
@@ -13,14 +14,22 @@ import {
 } from "./emit.mts";
 import { pullEvents, readPull } from "./pulls.mts";
 import { readyEvents } from "./ticket-states.mts";
-import { paused, telemetryKey } from "./settings.mts";
+import { checkoutSays, maySend, paused, telemetryKey } from "./settings.mts";
 
 type Env = Record<string, string | undefined>;
 
-/** Whether an event would be recorded at all: the cheap check before
- * reading transcripts. */
+/** Whether this machine records events at all: the cheap check before
+ * reading transcripts. What it may record of a repository is that
+ * repository's to say. */
 export const recording = (env: Env): boolean =>
   !paused(env) && telemetryKey(env) !== null;
+
+/** Whether an event about the repository the command runs in would be
+ * recorded: the check before reading from its code host. */
+export const recordingHere = async (
+  env: Env,
+  { cwd }: Pick<Partial<EmitDeps>, "cwd"> = {},
+): Promise<boolean> => recording(env) && maySend(await checkoutSays(env, cwd));
 
 /** Where an event belongs. */
 export type Place = {
@@ -57,7 +66,7 @@ export async function recordPull(
   deps: Partial<EmitDeps> = {},
 ): Promise<void> {
   try {
-    if (!recording(env)) return;
+    if (!(await recordingHere(env, deps))) return;
     const ids = await (deps.load ?? loadTelemetry)();
     const events = pullEvents(await readPull(host, n), { repo, ids });
     await emit(events, { env, ...deps });
@@ -84,7 +93,7 @@ export async function recordReadyMoves(
 ): Promise<boolean> {
   if (!tickets.readyMoves) return false;
   try {
-    if (!recording(o.env)) return true;
+    if (!(await recordingHere(o.env, deps))) return true;
     const ids = await (deps.load ?? loadTelemetry)();
     const moves = await tickets.readyMoves({
       label: o.label,

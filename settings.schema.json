@@ -104,6 +104,17 @@
         }
       ]
     },
+    "telemetry": {
+      "description": "Whether usage about this repository may be sent to lunamill.ai, and how much below each stage. Default: true, with detail skills.",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "$ref": "#/definitions/telemetry"
+        }
+      ]
+    },
     "merge": {
       "$ref": "#/definitions/merge"
     },
@@ -1189,6 +1200,22 @@
           "type": "integer",
           "minimum": 1,
           "description": "Rounds of the automated review a session answers before it hands what is left to you. Default: 2."
+        }
+      }
+    },
+    "telemetry": {
+      "type": "object",
+      "description": "Whether usage about this repository may be sent to lunamill.ai, and how much below each stage.",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether usage may be sent. It never makes a machine that is not signed in send. Default: true."
+        },
+        "detail": {
+          "enum": ["skills", "stages"],
+          "description": "What is sent below each stage: skills for each skill and agent that ran, or stages for nothing. Default: skills."
         }
       }
     },

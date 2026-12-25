@@ -99,6 +99,52 @@ describe("lunamill init on a personal account, the usage of builds in the cloud"
     expect(r.out.join("\n")).not.toMatch(/usage|lunamill\.ai|TELEMETRY/);
   });
 
+  describe("in a repository whose config turns telemetry off", () => {
+    const PRESET = "acme/lunamill-config/quiet";
+    const LISTED = `version: 1\nrepository: acme/site\n`;
+    const answers = { checkbox: [["review"]], confirm: [false, true] };
+    const preset = (telemetry: unknown) => ({
+      presets: { [PRESET]: { settings: { telemetry } } },
+    });
+
+    it.each<[string, Partial<Setup>]>([
+      [
+        "in one line of its own file",
+        { settings: `${LISTED}telemetry: false\n` },
+      ],
+      [
+        "in a block of its own file",
+        { settings: `${LISTED}telemetry:\n  enabled: false\n` },
+      ],
+      [
+        "in a preset its file lists",
+        {
+          settings: `${LISTED}presets:\n  - ${PRESET}\n`,
+          ...preset(false),
+        },
+      ],
+      [
+        "in a preset it follows from this first run",
+        { argv: ["--preset", PRESET], ...preset({ enabled: false }) },
+      ],
+    ])("asks nothing about usage, turned off %s", async (_, o) => {
+      const r = review({ answers, ...o });
+      expect(await r.run()).toBe(0);
+      expect(r.asked).toContain("confirm: Go ahead?");
+      expect(r.asked).not.toContain(`confirm: ${QUESTION}`);
+      expect(r.requested).toEqual([]);
+    });
+
+    it("asks when its file turns on again what a preset turns off", async () => {
+      const r = review({
+        settings: `${LISTED}presets:\n  - ${PRESET}\ntelemetry: true\n`,
+        ...preset(false),
+      });
+      await r.run();
+      expect(r.asked).toContain(`confirm: ${QUESTION}`);
+    });
+  });
+
   it("asks nothing in an organization's repository", async () => {
     const r = review({
       organization: true,

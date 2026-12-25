@@ -1557,6 +1557,88 @@ describe("what a session worked on", () => {
     },
   );
 
+  describe("in a repository whose telemetry is off", () => {
+    /** Agent `toolu_a`'s window, tied to ticket 51. */
+    const tied = {
+      start: EARLIER,
+      end: NOW.toISOString(),
+      ticket: "51",
+      pr: null,
+      stage: "refine",
+      agent: "toolu_a",
+    } as const;
+    const windowsOf = async (
+      argv: string[],
+      clock: Clock,
+      o: { quiet: boolean },
+    ) => {
+      const made = deps([{ number: 7 }, { number: 9, body: PLAIN_BODY }]);
+      made.clocks.set(SESSION, clock);
+      made.d.sessions.quietHere = async () => o.quiet;
+      made.d.sessions.closeAgents = () => [tied];
+      expect(await main(argv, made.d)).toBe(0);
+      return {
+        clock: made.clocks.get(SESSION)!,
+        posted: made.memory.comments("9").map((c) => c.body),
+        sent: made.machine.sent
+          .at(-1)!
+          .windows.map((w) => [w.ticket, w.quiet ?? false]),
+      };
+    };
+
+    it.each<[string, string[], string]>([
+      ["a cost note", ["cost", "9"], "9"],
+      ["a claim", ["claim", "7"], "12"],
+      ["refining", ["refining", "7"], "12"],
+    ])(
+      "keeps back the window %s closes, an agent's included, and restarts the clock",
+      async (_, argv, ticket) => {
+        const held = { issue: "12", stage: "build", start: EARLIER };
+
+        const off = await windowsOf(argv, held, { quiet: true });
+        const on = await windowsOf(argv, held, { quiet: false });
+
+        expect(off.sent).toEqual([
+          [ticket, true],
+          ["51", true],
+        ]);
+        expect(on.sent).toEqual([
+          [ticket, false],
+          ["51", false],
+        ]);
+        expect(off.clock).toEqual(on.clock);
+        expect(off.posted).toEqual(on.posted);
+        expect(off.posted).toHaveLength(argv[0] === "cost" ? 1 : 0);
+      },
+    );
+
+    it("goes by the note of the repository of the pull request the clock held, not by the one a claim runs in", async () => {
+      const held = {
+        issue: "12",
+        pr: 58,
+        prRepo: "acme/api",
+        start: EARLIER,
+      };
+
+      const noted = await windowsOf(
+        ["claim", "7"],
+        { ...held, prQuiet: true },
+        { quiet: false },
+      );
+      expect(noted.sent).toEqual([
+        ["12", true],
+        ["51", false],
+      ]);
+      expect(noted.clock).not.toHaveProperty("prQuiet");
+
+      const on = await windowsOf(["claim", "7"], held, { quiet: true });
+      expect(on.sent).toEqual([
+        ["12", false],
+        ["51", true],
+      ]);
+    });
+  });
+
   it("closes the window from first seen when there is no clock", async () => {
     const { d, machine } = deps([{ number: 9 }]);
     machine.seen.set(SESSION, FIRST);

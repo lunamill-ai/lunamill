@@ -135,6 +135,22 @@ describe("the schema and parseSettings agree on whole files", () => {
     repository: "owner/name",
     "code-host": CODE_HOST,
   };
+
+  it.each([
+    [true, true],
+    [false, true],
+    [{ enabled: false }, true],
+    [{ detail: "stages" }, true],
+    ["off", false],
+    [null, false],
+    [{}, false],
+    [{ enabled: "off" }, false],
+    [{ detail: "none" }, false],
+  ])("both say of telemetry: %j that it is valid: %j", (telemetry, valid) => {
+    const raw = { ...base, telemetry };
+    expect([byCode(raw), bySchema(raw)]).toEqual([valid, valid]);
+  });
+
   const site = { start: "npm start", url: "http://localhost:$PORT" };
 
   it("both accept every command, the spec check, and a plugin in every role", () => {

@@ -349,6 +349,9 @@ export function takeCost(
     note,
     close: async (repo, name) => {
       const closed: Window[] = [];
+      const quiet = (await d.sessions.quietHere())
+        ? { quiet: true as const }
+        : {};
       await d.sessions.locked(session, () => {
         if (of && measured.ok && working.length > 0)
           d.sessions.agents.write(
@@ -372,16 +375,18 @@ export function takeCost(
           pr: named.pr,
           stage: named.stage,
           repo,
+          ...quiet,
         });
         closed.push(
           ...d.sessions
             .closeAgents(session, until)
-            .map((window) => ({ ...window, repo })),
+            .map((window) => ({ ...window, repo, ...quiet })),
         );
         d.clock.write(session, {
           ...named,
           start: until,
           prRepo: named.pr === null ? null : repo,
+          ...(named.pr !== null && quiet.quiet ? { prQuiet: true } : {}),
         });
       });
       if (closed.length > 0) await d.sessions.send(session, repo, closed);
@@ -468,6 +473,7 @@ async function startClock(on: Key | Key[], d: Ctx, stage: Stage) {
   if (!session) return;
   const now = d.now().toISOString();
   const closed: Window[] = [];
+  const quietHere = await d.sessions.quietHere();
   await d.sessions.locked(session, () => {
     const clock = d.clock.read(session);
     const from = clock && d.sessions.opener(session, clock.start);
@@ -478,12 +484,17 @@ async function startClock(on: Key | Key[], d: Ctx, stage: Stage) {
       closed.push({
         ...windowOf(clock, edge),
         repo: clock.pr != null ? clock.prRepo : d.repository,
+        ...((clock.pr != null ? clock.prQuiet : quietHere)
+          ? { quiet: true }
+          : {}),
       });
     if (closed.length > 0)
       closed.push(
-        ...d.sessions
-          .closeAgents(session, edge)
-          .map((window) => ({ ...window, repo: d.repository })),
+        ...d.sessions.closeAgents(session, edge).map((window) => ({
+          ...window,
+          repo: d.repository,
+          ...(quietHere ? { quiet: true as const } : {}),
+        })),
       );
     d.clock.write(session, {
       ...(Array.isArray(on) ? { issue: null, batch: on } : { issue: on }),
