@@ -482,3 +482,12 @@ Lunamill SHALL behave as this line says: When a reader opens the six pages under
 
 - **WHEN** a reader opens the six pages under "The docs that change"
 - **THEN** each says what is given there, and no page says that a build's commits in an organization are unsigned, or that an organization has something to turn on for it.
+
+### Requirement: The usage pages on signing in and pausing
+
+Lunamill SHALL behave as the scenario below says, in the Spec line's own words.
+
+#### Scenario: The usage pages on signing in and pausing
+
+- **WHEN** the docs are read
+- **THEN** `docs/usage/README.md`, `docs/usage/what-is-sent.md`, `docs/usage/commands.md`, and `docs/developing.md` read as "The docs lines that change" in ticket 230 gives them, and no page says signing in, or the end of a pause, sends the last 30 days.
