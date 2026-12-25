@@ -2131,6 +2131,8 @@ describe("which ticket a pull request's events name", () => {
         >("../src/telemetry/record.mts");
         vi.mocked(recordingHere).mockImplementation(real.recordingHere);
         vi.stubEnv("LUNAMILL_TELEMETRY", "");
+        // Set, as it is in CI, it is used in place of the config.
+        vi.stubEnv("GITHUB_REPOSITORY", "");
         const root = repositoryAt(
           mkdtempSync(join(tmpdir(), "pr-off-")),
           "telemetry: false\n",
@@ -2150,6 +2152,24 @@ describe("which ticket a pull request's events name", () => {
         expect(recorded()).toEqual([]);
       },
     );
+
+    it.each([
+      ["another command", ["view", "7"], false],
+      ["ticket, on a machine that sends", ["ticket", "7", "9"], true],
+    ])("keeps the error of a lost lock for %s", async (_, words, sends) => {
+      quiet();
+      vi.mocked(recordingHere).mockResolvedValue(sends);
+      vi.stubEnv("GITHUB_REPOSITORY", "");
+      const root = repositoryAt(mkdtempSync(join(tmpdir(), "pr-lost-")), "");
+      onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+      loseLock(root);
+      const here = process.cwd();
+      process.chdir(root);
+      onTestFinished(() => process.chdir(here));
+
+      await expect(run(words)).rejects.toThrow("config.lock is missing");
+      expect(errors).toEqual([]);
+    });
 
     it.each([
       ["a number that is no pull request", ["13", "9"], "13"],
