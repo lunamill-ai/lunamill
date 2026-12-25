@@ -100,6 +100,9 @@ $ lunamill telemetry report --days 180
 Sent 2,901 events: 61 ticket states, 48 moves to Ready, 1,502 pull request states, and 1,290 CI runs. 2,901 were new to app.lunamill.ai.
 ```
 
+It doesn't bring back anything dated before the dashboard's usage was last
+[deleted](dashboard.md#delete-what-was-sent).
+
 ## Check it
 
 On a machine that is signed in, `lunamill doctor` has a line for it:
