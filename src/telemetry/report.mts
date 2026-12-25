@@ -19,7 +19,7 @@ import { loadTelemetry, type Emitted } from "./emit.mts";
 import { UNSENT_KINDS } from "./publish.mts";
 import { pullEvents, readRuns } from "./pulls.mts";
 import { send } from "./send.mts";
-import { apiUrl, telemetryKey, turnedOff } from "./settings.mts";
+import { apiUrl, paused, telemetryKey } from "./settings.mts";
 import { Spool } from "./spool.mts";
 import {
   movesOf,
@@ -190,7 +190,7 @@ export async function report(argv: string[], d: ReportDeps): Promise<number> {
     return 2;
   }
   const key = telemetryKey(d.env);
-  if (turnedOff(process.env) || turnedOff(d.env) || !key) {
+  if (paused(d.env) || !key) {
     d.out("Telemetry is off: sent nothing.");
     return 0;
   }

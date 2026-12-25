@@ -10,7 +10,11 @@ import {
   sweep,
   type SendDeps,
 } from "./telemetry/session-send.mts";
-import { ensureRecord, type SessionRecord } from "./telemetry/sessions.mts";
+import {
+  ensureRecord,
+  touch,
+  type SessionRecord,
+} from "./telemetry/sessions.mts";
 
 type Env = Record<string, string | undefined>;
 
@@ -56,8 +60,8 @@ export type Deps = {
   send?: SendDeps & { now?: () => number; waitMs?: number };
 };
 
-/** Makes the session's record when it has none, and returns it, or null
- * when the input and the environment name no session. */
+/** Makes the session's record when it has none, touches it, and returns it,
+ * or null when the input and the environment name no session. */
 export async function recordOf(d: Deps): Promise<SessionRecord | null> {
   const named = hookSession(d.input, d.env);
   if (!named) return null;
@@ -67,12 +71,13 @@ export async function recordOf(d: Deps): Promise<SessionRecord | null> {
     now: d.now().toISOString(),
     transcript: named.transcript,
   };
-  return ensureRecord(
+  const record = ensureRecord(
     d.env,
     d.fresh
       ? d.fresh(named.session, o)
       : freshRecord(named.session, { env: d.env, ...o }),
   );
+  return touch(d.env, record, o.now);
 }
 
 export async function main(d: Deps): Promise<number> {

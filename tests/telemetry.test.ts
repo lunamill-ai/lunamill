@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parse } from "yaml";
 
 // Passes through, so a test can see the names the spool writes to.
 vi.mock("node:fs", async (original) => {
@@ -877,6 +878,7 @@ describe("a session's send", () => {
       repo: "acme/app",
       clock: join(dir, "clock"),
       firstSeen: FIRST,
+      keyedFrom: FIRST,
       taken: [],
       ...over,
     };
@@ -958,7 +960,7 @@ describe("a session's send", () => {
       { start: at(0), end: at(5), ticket: "12", pr: 31, stage: "build" },
       {
         session: SESSION,
-        firstSeen: FIRST,
+        from: FIRST,
         repo: "acme/app",
         ids: telemetryIds,
       },
@@ -969,7 +971,7 @@ describe("a session's send", () => {
         { start: at(5), end: at(5), ticket: "12", pr: null, stage: "build" },
         {
           session: SESSION,
-          firstSeen: FIRST,
+          from: FIRST,
           repo: "acme/app",
           ids: telemetryIds,
         },
@@ -1158,6 +1160,52 @@ describe("a session's send", () => {
     ]);
   });
 
+  it("sends only what is dated from the moment the session sends from, cutting there what spans it", async () => {
+    write(`${SESSION}.jsonl`, [
+      user(at(0)),
+      ...skill(at(1), "toolu_open"),
+      reply(at(9), "before"),
+      reply(at(10), "on"),
+      ...skill(at(12), "toolu_after"),
+      reply(at(13), "after"),
+      user(at(14)),
+    ]);
+    const work = { ticket: "12", pr: null, stage: "refine" as const };
+
+    const events = await sendWith(record({ sendsFrom: at(10) }), {
+      windows: [
+        { ...work, start: at(0), end: at(10) },
+        { ...work, start: at(5), end: at(14) },
+        { ...work, start: at(5), end: at(14), agent: "toolu_agent" },
+        { ...work, start: at(12), end: at(14) },
+      ],
+    });
+
+    const starts = (type: string, session = SESSION) =>
+      events
+        .filter((e) => e.type === type && e.session === session)
+        .map((e) => [(e.data as { start: string }).start, e.at]);
+    expect(
+      events.filter((e) => e.type === "session.request").map((e) => e.at),
+    ).toEqual([at(10), at(12), at(13)]);
+    expect(starts("session.working")).toEqual([[at(10), at(14)]]);
+    expect(
+      events
+        .filter((e) => e.type.startsWith("run."))
+        .map((e) => (e.data as { run: string }).run),
+    ).toEqual(["toolu_after"]);
+    expect(starts("session.work")).toEqual([
+      [at(10), at(14)],
+      [at(12), at(14)],
+    ]);
+    expect(
+      starts(
+        "session.work",
+        telemetryIds.agentSessionId(SESSION, "toolu_agent"),
+      ),
+    ).toEqual([[at(10), at(14)]]);
+  });
+
   it("puts in the queue no event emit drops", async () => {
     write(`${SESSION}.jsonl`, [
       user(at(0)),
@@ -1205,7 +1253,7 @@ describe("a session's send", () => {
       {
         session: SESSION,
         repo: null,
-        firstSeen: FIRST,
+        from: FIRST,
         final: true,
         where: { ...whereFor(dir, on()), plugins: null as never },
         ids: telemetryIds,
@@ -1656,6 +1704,235 @@ describe("lunamill login and logout", () => {
     expect(out.at(-1)).toBe(
       `Signed out of ${apiHost(env)}. This machine sends nothing now.`,
     );
+  });
+
+  const MOMENT = "2026-12-24T14:00:03.512Z";
+  const credentials = () =>
+    parse(
+      readFileSync(join(dir, "config/lunamill/credentials.yaml"), "utf8"),
+    ) as unknown;
+  const kept = (key: string, signedIn: string) => ({
+    telemetry: {
+      "api.test": {
+        LUNAMILL_TELEMETRY_TOKEN: key,
+        "signed-in": signedIn,
+      },
+    },
+  });
+  const spool = () => new Spool(join(dir, "spool"));
+  const wait = (count: number) => {
+    for (let i = 0; i < count; i++)
+      spool().add(
+        event({
+          id: `0b6f3d2e-1c4a-4b5e-9f00-${String(i).padStart(12, "0")}`,
+        }),
+        1,
+      );
+  };
+  /** Signs in as `key` at `moment`, with these answers after the key. */
+  const signIn = async (
+    key: string,
+    moment: string,
+    ...after: (Response | Error)[]
+  ) => {
+    const { out, deps } = io();
+    const { f, calls } = fakeFetch(started(), json(200, { key }), ...after);
+    const code = await run("login", [], {
+      ...deps,
+      now: () => Date.parse(moment),
+      fetch: f,
+    });
+    return { code, out, calls };
+  };
+  const signedInLines = [
+    opened,
+    "✓ Signed in. This machine now sends its usage to api.test.",
+    "Once a session ends, its usage shows on your dashboard: https://app.lunamill.ai",
+  ];
+  const revoked = (calls: { url: string; init: RequestInit }[]) =>
+    calls
+      .filter((c) => c.url.endsWith("/v1/keys/revoke"))
+      .map((c) => (c.init.headers as Record<string, string>).authorization);
+
+  it("keeps when it got the key beside it, in place of an earlier sign-in's", async () => {
+    await signIn("lmk_1", "2026-12-20T09:00:00.000Z");
+    expect(credentials()).toEqual(kept("lmk_1", "2026-12-20T09:00:00.000Z"));
+    await signIn("lmk_2", MOMENT);
+    expect(credentials()).toEqual(kept("lmk_2", MOMENT));
+  });
+
+  it.each([
+    ["can't be reached", () => [offline()]],
+    ["starts no sign-in", () => [json(500, {})]],
+    [
+      "refuses the account",
+      () => [started(), json(403, { error: "access_denied" })],
+    ],
+    [
+      "says the code expired",
+      () => [started(), json(400, { error: "expired_token" })],
+    ],
+    ["answers with another error", () => [started(), json(500, {})]],
+  ])(
+    "leaves an earlier key, its moment, and what waits as they were when lunamill.ai %s",
+    async (_, answers) => {
+      await signIn("lmk_1", MOMENT);
+      wait(2);
+      const { deps } = io();
+      const { f, calls } = fakeFetch(...answers());
+
+      expect(await run("login", [], { ...deps, fetch: f })).toBe(1);
+
+      expect(credentials()).toEqual(kept("lmk_1", MOMENT));
+      expect(spool().list()).toHaveLength(2);
+      expect(revoked(calls)).toEqual([]);
+    },
+  );
+
+  it("drops what waits when it gets a key, and says nothing about it", async () => {
+    wait(2);
+    const { out } = await signIn("lmk_1", MOMENT);
+    expect(out).toEqual(signedInLines);
+    expect(spool().list()).toEqual([]);
+  });
+
+  it("drops what a running session adds until the new key is kept", async () => {
+    const { deps } = io();
+    const { f } = fakeFetch(started(), json(200, { key: "lmk_1" }));
+    await run("login", [], {
+      ...deps,
+      // The last reading is the sign-in's moment, just before the key is kept.
+      now: () => {
+        spool().add(event(), 1);
+        return 0;
+      },
+      fetch: f,
+    });
+    expect(spool().list()).toEqual([]);
+  });
+
+  it.each([
+    [14, " Dropped 14 events that were waiting."],
+    [1, " Dropped 1 event that was waiting."],
+    [0, ""],
+  ])("signs out with %i waiting, and drops them", async (count, dropped) => {
+    await signIn("lmk_1", MOMENT);
+    wait(count);
+    const { out, deps } = io();
+
+    await run("logout", [], { ...deps, fetch: fakeFetch().f });
+
+    expect(out).toEqual([
+      `Signed out of api.test. This machine sends nothing now.${dropped}`,
+    ]);
+    expect(credentials()).toEqual({});
+    expect(spool().list()).toEqual([]);
+  });
+
+  it("drops nothing on a machine that is not signed in", async () => {
+    wait(2);
+    const { out, deps } = io();
+    const { f, calls } = fakeFetch();
+
+    await run("logout", [], { ...deps, fetch: f });
+
+    expect(out).toEqual(["This machine was not signed in to api.test."]);
+    expect(spool().list()).toHaveLength(2);
+    expect(calls).toEqual([]);
+  });
+
+  describe("after a send that failed", () => {
+    /** Leaves an event waiting, and a next try an hour from MOMENT. */
+    const failed = async () => {
+      await signIn("lmk_1", "2026-12-20T09:00:00.000Z");
+      await emit(event(), {
+        env,
+        now: () => Date.parse(MOMENT),
+        fetch: fakeFetch(
+          new Response(null, {
+            status: 503,
+            headers: { "retry-after": "3600" },
+          }),
+        ).f,
+      });
+    };
+    const status = async () => {
+      const { out, deps } = io();
+      await run("telemetry", ["status"], {
+        ...deps,
+        now: () => Date.parse(MOMENT),
+      });
+      return out;
+    };
+
+    it("shows no last error or next try once it has signed in again, and sends at once", async () => {
+      await failed();
+      expect((await status()).slice(2)).toEqual([
+        "Last error: http://api.test answered 503.",
+        "Next try: 2026-12-24T15:00:03.512Z.",
+      ]);
+
+      await signIn("lmk_2", MOMENT);
+
+      expect(await status()).toEqual([
+        "On: sending to http://api.test, with the key from lunamill login.",
+        "Waiting to send: 0 events.",
+      ]);
+      const { f, calls } = fakeFetch();
+      await emit(event(), { env, now: () => Date.parse(MOMENT), fetch: f });
+      expect(calls).toHaveLength(1);
+    });
+
+    it("shows no last error or next try once it has signed out", async () => {
+      await failed();
+      const { deps } = io();
+      await run("logout", [], { ...deps, fetch: fakeFetch().f });
+      expect(await status()).toEqual([
+        "Off: no key. Run lunamill login.",
+        "Waiting to send: 0 events.",
+      ]);
+    });
+  });
+
+  it("revokes the earlier key once it has the new one, and says nothing about it", async () => {
+    await signIn("lmk_1", MOMENT);
+    let atRevoke: unknown;
+    const { f, calls } = fakeFetch(started(), json(200, { key: "lmk_2" }));
+    const { out, deps } = io();
+
+    await run("login", [], {
+      ...deps,
+      now: () => Date.parse(MOMENT),
+      fetch: (async (url: string, init: RequestInit) => {
+        if (url.endsWith("/revoke")) atRevoke = credentials();
+        return f(url, init);
+      }) as unknown as typeof fetch,
+    });
+
+    expect(revoked(calls)).toEqual(["Bearer lmk_1"]);
+    expect(atRevoke).toEqual(kept("lmk_2", MOMENT));
+    expect(out).toEqual(signedInLines);
+  });
+
+  it.each([
+    ["can't be reached", () => offline()],
+    ["refuses", () => json(500, {})],
+  ])(
+    "stays signed in when lunamill.ai %s for the earlier key",
+    async (_, answer) => {
+      await signIn("lmk_1", MOMENT);
+      const again = await signIn("lmk_2", MOMENT, answer());
+      expect(revoked(again.calls)).toEqual(["Bearer lmk_1"]);
+      expect(again).toMatchObject({ code: 0, out: signedInLines });
+      expect(credentials()).toEqual(kept("lmk_2", MOMENT));
+    },
+  );
+
+  it("revokes nothing on a first sign-in, a key in the environment included", async () => {
+    expect(revoked((await signIn("lmk_1", MOMENT)).calls)).toEqual([]);
+    rmSync(join(dir, "config"), { recursive: true });
+    env.LUNAMILL_TELEMETRY_TOKEN = "lmk_env";
+    expect(revoked((await signIn("lmk_2", MOMENT)).calls)).toEqual([]);
   });
 
   it("shows what waits, and says why it is off", async () => {

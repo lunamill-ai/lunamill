@@ -155,11 +155,11 @@ built or planned.
 
 **Telemetry** is in early access: `login`, `logout`, and `telemetry` carry
 `hidden: true` in `src/commands-list.mts`, so `--help` doesn't show them, and
-the docs do, under `docs/usage/`. With no key nothing is sent, though each
-session is still recorded on the machine. lunamill.ai keeps a
-copy of `packages/telemetry`, made by its `scripts/sync-telemetry.sh`, so a
-change to the schema is copied there too. The tests run with
-`LUNAMILL_TELEMETRY=off`, set in `vitest.config.ts`.
+the docs do, under `docs/usage/`. With no key nothing is sent. Each session
+is still recorded on the machine, and a record alone never gets a session
+sent. lunamill.ai keeps a copy of `packages/telemetry`, made by its
+`scripts/sync-telemetry.sh`, so a change to the schema is copied there too.
+The tests run with `LUNAMILL_TELEMETRY=off`, set in `vitest.config.ts`.
 
 A test has Vitest's 5 seconds, and most of a slow one is spent starting
 programs. Run a command with `lunamill()` from `tests/in-process.ts`, which

@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -14,12 +15,14 @@ import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TelemetryEvent } from "@lunamill-ai/telemetry";
+import { writeCredential } from "../src/lib/credentials.mts";
 import { main, recordOf, type Deps } from "../src/session-end.mts";
 import {
   freshRecord,
   machineSessions,
   readingOf,
   runsReading,
+  type Sessions,
 } from "../src/telemetry/session-send.mts";
 import {
   readRecord,
@@ -132,6 +135,7 @@ function record(session: string, over: Partial<SessionRecord> = {}) {
     repo: "acme/app",
     clock: clockOf(session),
     firstSeen: "2026-11-29T12:00:00.000Z",
+    keyedFrom: "2026-11-29T12:00:00.000Z",
     taken: [],
     ...over,
   };
@@ -386,7 +390,7 @@ describe("lunamill session-end", () => {
     );
   });
 
-  it("leaves an existing record as it is, so a resumed session keeps its first seen, with telemetry off too", async () => {
+  it("keeps an existing record's first seen when the session is resumed, with telemetry off too", async () => {
     vi.stubEnv("LUNAMILL_TELEMETRY", "0");
     record("s1", { firstSeen: "2026-11-29T09:00:00.000Z" });
 
@@ -541,6 +545,250 @@ describe("the sweep before session-end's send", () => {
     expect(ofSession(sent, "quiet", "session.request")).toHaveLength(1);
     expect(ofSession(sent, "s1", "session.request")).toHaveLength(1);
   });
+});
+
+describe("what a session sends from", () => {
+  const at = (m: number) =>
+    `2026-11-29T12:${String(m).padStart(2, "0")}:00.000Z`;
+  const reads = () => vi.fn((path: string) => readFileSync(path, "utf8"));
+  const sessionsRead = (read: ReturnType<typeof reads>) =>
+    new Set(read.mock.calls.map(([path]) => path));
+
+  /** This machine with no key, before anyone signed in. */
+  const noKey = () => ({ ...env, LUNAMILL_TELEMETRY_TOKEN: undefined });
+  const paused = (e: Deps["env"]) => ({ ...e, DO_NOT_TRACK: "1" });
+  /** Keeps a key in the credentials file, as `lunamill login` does. */
+  function signIn(moment?: string) {
+    writeCredential({
+      tool: "telemetry",
+      site: "api.test",
+      values: {
+        LUNAMILL_TELEMETRY_TOKEN: "lmk_file",
+        ...(moment ? { "signed-in": moment } : {}),
+      },
+      env,
+    });
+    return noKey();
+  }
+
+  const hook = (session: string, e: Deps["env"], minute: number) => ({
+    ...deps({
+      input: JSON.stringify({
+        session_id: session,
+        transcript_path: transcriptOf(session),
+      }),
+      now: () => new Date(at(minute)),
+    }),
+    env: e,
+  });
+  /** `lunamill session-start`'s part in the record. */
+  const start = (session: string, e: Deps["env"], minute: number) =>
+    recordOf(hook(session, e, minute));
+  const end = (
+    session: string,
+    e: Deps["env"],
+    o: { fetch?: typeof fetch; read?: (path: string) => string } = {},
+  ) =>
+    main({
+      ...hook(session, e, 50),
+      send: { fetch: o.fetch ?? app().f, cwd: dir, read: o.read },
+    });
+
+  /** A transcript with a request at each of these minutes, and an entry
+   * after the last. */
+  function requests(session: string, minutes: number[], ago = 0) {
+    transcript(session, at(0), ago);
+    const { mtime } = statSync(transcriptOf(session));
+    writeFileSync(
+      transcriptOf(session),
+      [
+        ...minutes.map((m) => reply(`req_${session}_${m}`, at(m))),
+        { type: "user", timestamp: at(Math.max(...minutes) + 1) },
+      ]
+        .map((l) => JSON.stringify(l))
+        .join("\n"),
+    );
+    utimesSync(transcriptOf(session), mtime, mtime);
+  }
+  const requestsSent = (sent: TelemetryEvent[], session: string) =>
+    ofSession(sent, session, "session.request").map((e) => e.at);
+
+  it("leaves alone, unread, a session that ended before the machine signed in", async () => {
+    requests("before", [1], 2 * HOUR);
+    await start("before", noKey(), 0);
+    await end("before", noKey());
+    const signedIn = signIn(new Date(Date.now() - HOUR).toISOString());
+    requests("s1", [1]);
+    const { f, sent } = app();
+    const read = reads();
+
+    await end("s1", signedIn, { fetch: f, read });
+
+    expect(ofSession(sent, "before", "session.request")).toEqual([]);
+    expect(sessionsRead(read)).toEqual(new Set([transcriptOf("s1")]));
+  });
+
+  it("leaves alone, unread, a session that ran paused, once the pause is over", async () => {
+    const signedIn = signIn(at(0));
+    requests("quiet", [1], 2 * HOUR);
+    await start("quiet", paused(signedIn), 0);
+    await end("quiet", paused(signedIn));
+    requests("s1", [1]);
+    const { f, sent } = app();
+    const read = reads();
+
+    await end("s1", signedIn, { fetch: f, read });
+
+    expect(ofSession(sent, "quiet", "session.request")).toEqual([]);
+    expect(sessionsRead(read)).toEqual(new Set([transcriptOf("s1")]));
+  });
+
+  it("sends what a session running at the sign-in did after it, through a command's send", async () => {
+    requests("s1", [1, 20]);
+    await start("s1", noKey(), 0);
+    const signedIn = signIn(at(10));
+    const { f, sent } = app();
+    vi.stubGlobal("fetch", f);
+
+    await machineSessions(signedIn).send("s1", "acme/app", [
+      { start: at(0), end: at(30), ticket: "12", pr: null, stage: "refine" },
+    ]);
+
+    expect(requestsSent(sent, "s1")).toEqual([at(20)]);
+    expect(ofSession(sent, "s1", "session.work")).toEqual([
+      expect.objectContaining({ at: at(30), data: { start: at(10) } }),
+    ]);
+  });
+
+  it("sends what a paused session did once it was resumed without the pause", async () => {
+    const signedIn = signIn("2026-11-29T11:00:00.000Z");
+    requests("s1", [1, 20]);
+    await start("s1", paused(signedIn), 0);
+    await start("s1", signedIn, 10);
+    const { f, sent } = app();
+
+    await end("s1", signedIn, { fetch: f });
+
+    expect(requestsSent(sent, "s1")).toEqual([at(20)]);
+  });
+
+  it("sends from the sign-in a session that came out of a pause with no key", async () => {
+    requests("s1", [1, 12, 20]);
+    await start("s1", paused(noKey()), 0);
+    await start("s1", noKey(), 10);
+    const signedIn = signIn(at(15));
+    const { f, sent } = app();
+
+    await end("s1", signedIn, { fetch: f });
+
+    expect(requestsSent(sent, "s1")).toEqual([at(20)]);
+  });
+
+  it("sends, with the variable's key, a session from when it first ran with it, and reads none that never did", async () => {
+    requests("never", [1], 2 * HOUR);
+    await start("never", noKey(), 0);
+    requests("joined", [1, 20], 2 * HOUR);
+    await start("joined", noKey(), 0);
+    await start("joined", env, 10);
+    requests("s1", [1]);
+    const { f, sent } = app();
+    const read = reads();
+
+    await end("s1", env, { fetch: f, read });
+
+    expect(requestsSent(sent, "joined")).toEqual([at(20)]);
+    expect(sessionsRead(read)).toEqual(
+      new Set([transcriptOf("joined"), transcriptOf("s1")]),
+    );
+  });
+
+  it("sends a session only from when it last got the variable's key back", async () => {
+    requests("s1", [1, 12, 25]);
+    await start("s1", env, 0);
+    await start("s1", noKey(), 10);
+    await start("s1", env, 20);
+    const { f, sent } = app();
+
+    await end("s1", env, { fetch: f });
+
+    expect(requestsSent(sent, "s1")).toEqual([at(25)]);
+  });
+
+  it("sends, on a machine whose key has no sign-in moment, a session from when it first runs there", async () => {
+    const signedIn = signIn();
+    requests("old", [1], 2 * HOUR);
+    record("old", { keyedFrom: undefined });
+    requests("s1", [1, 20]);
+    record("s1", { keyedFrom: undefined });
+    await start("s1", signedIn, 10);
+    const { f, sent } = app();
+    const read = reads();
+
+    await end("s1", signedIn, { fetch: f, read });
+
+    expect(requestsSent(sent, "s1")).toEqual([at(20)]);
+    expect(sessionsRead(read)).toEqual(new Set([transcriptOf("s1")]));
+  });
+
+  it("sends what an earlier send missed while the machine stays signed in", async () => {
+    const signedIn = signIn("2026-11-29T11:00:00.000Z");
+    requests("missed", [1], 2 * HOUR);
+    await start("missed", signedIn, 0);
+    await end("missed", signedIn, { fetch: app(new Set(["missed"])).f });
+    // The queue lost what that send left in it, and its wait is over.
+    rmSync(join(dir, "spool", "events"), { recursive: true });
+    rmSync(join(dir, "spool", "state.json"));
+    requests("s1", [1]);
+    const { f, sent } = app();
+
+    await end("s1", signedIn, { fetch: f });
+
+    expect(requestsSent(sent, "missed")).toEqual([at(1)]);
+  });
+
+  it.each([
+    ["marked paused", { paused: true as const }],
+    ["with no keyedFrom", { keyedFrom: undefined }],
+    [
+      "last written before the moment it sends from",
+      { sendsFrom: new Date().toISOString() },
+    ],
+  ])(
+    "removes the record of a session %s once its transcripts are older than 30 days",
+    async (_, over) => {
+      requests("kept", [1], 29 * DAY);
+      record("kept", over);
+      requests("old", [1], 31 * DAY);
+      record("old", over);
+      requests("s1", [1]);
+
+      await end("s1", env);
+
+      expect(readRecord(env, "kept")).not.toBeNull();
+      expect(readRecord(env, "old")).toBeNull();
+    },
+  );
+
+  it.each([
+    ["a send", (s: Sessions) => s.send("s1", "acme/app", [])],
+    [
+      "the start of its clock",
+      async (s: Sessions) => void s.firstSeen("s1", "acme/app"),
+    ],
+  ])(
+    "marks a session paused, with a key or none, at %s of a paused command",
+    async (_, touch) => {
+      requests("s1", [1]);
+      const { f, sent } = app();
+      vi.stubGlobal("fetch", f);
+      for (const e of [env, noKey()]) {
+        const before = record("s1");
+        await touch(machineSessions(paused(e)));
+        expect(readRecord(env, "s1")).toEqual({ ...before, paused: true });
+      }
+      expect(sent).toEqual([]);
+    },
+  );
 });
 
 describe("the sweep after runs are read differently", () => {
@@ -748,14 +996,14 @@ describe("a command's send, on the machine's own sessions", () => {
     const here = process.cwd();
     process.chdir(repo);
     try {
-      writeRecord(
-        env,
-        freshRecord("quiet", {
+      writeRecord(env, {
+        ...freshRecord("quiet", {
           env,
           repo: "acme/app",
           now: "2026-11-29T12:00:00.000Z",
         }),
-      );
+        keyedFrom: "2026-11-29T12:00:00.000Z",
+      });
     } finally {
       process.chdir(here);
     }

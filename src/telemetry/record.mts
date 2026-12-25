@@ -13,18 +13,14 @@ import {
 } from "./emit.mts";
 import { pullEvents, readPull } from "./pulls.mts";
 import { readyEvents } from "./ticket-states.mts";
-import { telemetryKey, turnedOff } from "./settings.mts";
+import { paused, telemetryKey } from "./settings.mts";
 
 type Env = Record<string, string | undefined>;
 
 /** Whether an event would be recorded at all: the cheap check before
- * reading transcripts. The process's own environment can turn it off too,
- * as the test runner's does. */
-export function recording(env: Env): boolean {
-  return (
-    !turnedOff(process.env) && !turnedOff(env) && telemetryKey(env) !== null
-  );
-}
+ * reading transcripts. */
+export const recording = (env: Env): boolean =>
+  !paused(env) && telemetryKey(env) !== null;
 
 /** Where an event belongs. */
 export type Place = {

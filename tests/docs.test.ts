@@ -1969,6 +1969,18 @@ describe("the docs on usage reporting", () => {
     expect(without).toEqual([]);
   });
 
+  it("name 30 days only as how long what can't be sent waits, never as what a sign-in or a pause sends", () => {
+    const named = [
+      ...PAGES.map((page) => `docs/usage/${page}`),
+      "docs/developing.md",
+    ]
+      .flatMap((page) => read(page).split("\n"))
+      .filter((line) => line.includes("30 days"));
+    expect(named).toEqual([
+      "  keeps 30 days or 10 MB, and drops the oldest first.",
+    ]);
+  });
+
   it("show an event as the schema takes it, with every field it can carry", () => {
     const [, shown] = /^```json\n([\s\S]*?)^```/m.exec(
       read("docs/usage/what-is-sent.md"),

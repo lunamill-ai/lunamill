@@ -8,8 +8,9 @@ prints. They aren't in `lunamill --help` yet. Some of their lines say
 
 ## `lunamill login`
 
-Signs this machine in, and starts sending. [Turn it on](README.md#turn-it-on)
-shows it working. When it doesn't, it prints one of these:
+Signs this machine in, and starts sending what its sessions do from then
+on. [Turn it on](README.md#turn-it-on) shows it working. When it doesn't,
+it prints one of these:
 
 | Message                                                                                            | What to do                                                                                                         |
 | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -19,6 +20,9 @@ shows it working. When it doesn't, it prints one of these:
 | `✗ https://api.lunamill.ai did not start a sign-in (REASON).`                                      | Try again later                                                                                                    |
 | `✗ https://api.lunamill.ai refused the sign-in (REASON).`                                          | Run it again for a new code                                                                                        |
 
+On a machine that is already signed in, it gets a new key and revokes the
+earlier one.
+
 ## `lunamill logout`
 
 Revokes this machine's key, removes it, and stops sending:
@@ -27,6 +31,9 @@ Revokes this machine's key, removes it, and stops sending:
 $ lunamill logout
 Signed out of api.lunamill.ai. This machine sends nothing now.
 ```
+
+It also drops any events that were still waiting, and then its line ends
+`Dropped 14 events that were waiting.`
 
 ## `lunamill telemetry status`
 
@@ -46,7 +53,7 @@ Next try: 2026-12-24T14:10:07.220Z.
 | `On: sending to …`                                 | It is working                                                                                                                |
 | `On, but the last event was not recorded: REASON.` | Lunamill couldn't write the event on this machine. [What to check](README.md#it-says-on-but-the-last-event-was-not-recorded) |
 | `Off: no key. Run lunamill login.`                 | This machine isn't signed in                                                                                                 |
-| `Off: DO_NOT_TRACK is set.`                        | Your environment pauses it. Unset the variable to send again, with [what you did meanwhile](README.md#turn-it-off)           |
+| `Off: DO_NOT_TRACK is set.`                        | Your environment pauses it. Unset the variable to send again. [A session that ran meanwhile is never sent](#the-environment) |
 | `Off: LUNAMILL_TELEMETRY is off.`                  | The same, for that variable                                                                                                  |
 
 A line that starts `Refused:` names a kind of event Lunamill made and then
@@ -94,11 +101,18 @@ rest, and exits 1.
 
 ## The environment
 
-| Variable                   | What it does                                                                                     |
-| -------------------------- | ------------------------------------------------------------------------------------------------ |
-| `DO_NOT_TRACK`             | Pauses sending, unless it is `0`, `off`, `false`, or `no`                                        |
-| `LUNAMILL_TELEMETRY`       | Pauses sending when it is `0`, `off`, `false`, or `no`                                           |
-| `LUNAMILL_TELEMETRY_TOKEN` | Holds a key to send with, in place of the machine's own. Builds in the cloud get theirs this way |
+| Variable                   | What it does                                                                                                                                       |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DO_NOT_TRACK`             | Pauses sending, unless it is `0`, `off`, `false`, or `no`                                                                                          |
+| `LUNAMILL_TELEMETRY`       | Pauses sending when it is `0`, `off`, `false`, or `no`                                                                                             |
+| `LUNAMILL_TELEMETRY_TOKEN` | Holds a key to send with, in place of the machine's own. A session is sent from when it first ran with it. Builds in the cloud get theirs this way |
 
-A pause only puts sending off: what you do meanwhile goes once it is over
-([Turn it off](README.md#turn-it-off)).
+A pause is read from each session's environment: when it starts, when a
+`lunamill` command records its work, and when it ends. What a session does
+while paused is never sent, also after the pause is over.
+
+- **A session you resume without the variable** sends what it does from
+  then on.
+- **A session that was already running** when you set it isn't paused. End
+  it and start it again.
+- **Events that were already waiting** go once the pause is over.

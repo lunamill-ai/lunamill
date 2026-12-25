@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { spoolDir } from "./settings.mts";
+import { paused, signInAt, spoolDir, telemetryKey } from "./settings.mts";
 
 type Env = Record<string, string | undefined>;
 
@@ -38,12 +38,23 @@ export type SessionRecord = {
   sweptWith?: string[];
   /** The sessions its agents that work for a ticket are sent as. */
   agentSessions?: string[];
+  /** There while the session last ran with telemetry paused. */
+  paused?: true;
+  /** When it last came out of a pause. */
+  sendsFrom?: string;
+  /** Since when it has run with a key that has no sign-in moment; not there
+   * while it last ran with no key, or with one that has a moment. */
+  keyedFrom?: string;
 };
 
 /** A lock older than this was left by a closer that died. */
 const STALE_LOCK_MS = 10 * 60_000;
 
 export const recordsDir = (env: Env) => join(spoolDir(env), "sessions");
+
+/** The later of two times. */
+export const later = (a: string, b: string) =>
+  Date.parse(a) > Date.parse(b) ? a : b;
 
 const nameOf = (session: string) => session.replace(/[^A-Za-z0-9_.-]/g, "_");
 const recordPath = (env: Env, session: string) =>
@@ -54,7 +65,14 @@ export function readRecord(env: Env, session: string): SessionRecord | null {
     const r = JSON.parse(
       readFileSync(recordPath(env, session), "utf8"),
     ) as SessionRecord;
-    if (typeof r.session !== "string" || Number.isNaN(Date.parse(r.firstSeen)))
+    if (
+      typeof r.session !== "string" ||
+      [
+        r.firstSeen,
+        r.sendsFrom ?? r.firstSeen,
+        r.keyedFrom ?? r.firstSeen,
+      ].some((t) => Number.isNaN(Date.parse(t)))
+    )
       return null;
     const { sweptWith, ...rest } = r;
     return {
@@ -92,6 +110,40 @@ export function ensureRecord(env: Env, fresh: SessionRecord): SessionRecord {
   }
   writeRecord(env, fresh);
   return fresh;
+}
+
+/** Notes in the session's record how a command that runs in it at `now`
+ * runs: paused, or with a key that has no sign-in moment. Returns the record
+ * as it is then. */
+export function touch(
+  env: Env,
+  record: SessionRecord,
+  now: string,
+): SessionRecord {
+  if (paused(env)) {
+    if (record.paused) return record;
+    const marked: SessionRecord = { ...record, paused: true };
+    writeRecord(env, marked);
+    return marked;
+  }
+  const { paused: wasPaused, keyedFrom, ...rest } = record;
+  const undated = telemetryKey(env) !== null && signInAt(env) === null;
+  const touched: SessionRecord = {
+    ...rest,
+    ...(wasPaused ? { sendsFrom: now } : {}),
+    ...(undated ? { keyedFrom: keyedFrom ?? now } : {}),
+  };
+  if (wasPaused || touched.keyedFrom !== keyedFrom) writeRecord(env, touched);
+  return touched;
+}
+
+/** The moment the session sends from: nothing dated before it is sent. Null
+ * when nothing of the session may be sent. */
+export function sendingFrom(env: Env, record: SessionRecord): string | null {
+  if (record.paused || telemetryKey(env) === null) return null;
+  const keyed = signInAt(env) ?? record.keyedFrom;
+  if (keyed === undefined) return null;
+  return [record.firstSeen, keyed, record.sendsFrom ?? keyed].reduce(later);
 }
 
 export function removeRecord(env: Env, session: string): void {

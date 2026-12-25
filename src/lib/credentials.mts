@@ -22,7 +22,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { isMap, parseDocument } from "yaml";
+import { isMap, parseDocument, type YAMLMap } from "yaml";
 import { CredentialError } from "../tickets/types.mts";
 import { listed } from "./listed.mts";
 
@@ -137,6 +137,32 @@ export function readCredential(o: {
   return { state: "found", source: "file", values };
 }
 
+/** The text the file keeps under `key` in an entry, or null when there is
+ * none. */
+const textIn = (entry: YAMLMap, key: string) => {
+  const value = entry.get(key);
+  return typeof value === "string" && value ? value : null;
+};
+
+/** The text kept under `name` beside the credential for `tool` at `site`,
+ * from the file alone. Null when there is none, or the file cannot be
+ * read. */
+export function keptText(o: {
+  tool: string;
+  site: string;
+  name: string;
+  env?: Env;
+}): string | null {
+  try {
+    const doc = load(credentialsPath(o.env ?? process.env));
+    if (doc === null || "unreadable" in doc) return null;
+    const entry = doc.getIn([o.tool, o.site]);
+    return isMap(entry) ? textIn(entry, o.name) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The days `init` wrote beside the token it keeps for `tool` at `site`:
  * `pasted`, and `expires` for a token that expires, each null when there
  * is none, with whether the file holds the entry at all. Nothing when the
@@ -152,11 +178,11 @@ export function keptDays(o: { tool: string; site: string; env?: Env }): {
     if (doc === null || "unreadable" in doc) return none;
     const entry = doc.getIn([o.tool, o.site]);
     if (!isMap(entry)) return none;
-    const day = (key: string) => {
-      const value = entry.get(key);
-      return typeof value === "string" && value ? value : null;
+    return {
+      held: true,
+      pasted: textIn(entry, "pasted"),
+      expires: textIn(entry, "expires"),
     };
-    return { held: true, pasted: day("pasted"), expires: day("expires") };
   } catch {
     return none;
   }

@@ -123,6 +123,7 @@ function record(agents: WorkAgents): SessionRecord {
     repo: "acme/shop",
     clock: join(dir, `work-clock-${SESSION}`),
     firstSeen: at(0),
+    keyedFrom: at(0),
     taken: [],
   };
   writeRecord(env, r);

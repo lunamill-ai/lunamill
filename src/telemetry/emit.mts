@@ -16,7 +16,7 @@ import { RULES_FILE } from "../lib/layout.mts";
 import { isSingleFile } from "../lib/package-root.mts";
 import { send, type Sent } from "./send.mts";
 import { markTaken } from "./sessions.mts";
-import { apiUrl, spoolDir, telemetryKey, turnedOff } from "./settings.mts";
+import { apiUrl, paused, spoolDir, telemetryKey } from "./settings.mts";
 import { Spool } from "./spool.mts";
 
 type Env = Record<string, string | undefined>;
@@ -135,7 +135,7 @@ export async function emit(
 ): Promise<Sent | null> {
   const d = { ...defaults(), ...given };
   try {
-    if (turnedOff(process.env) || turnedOff(d.env)) return null;
+    if (paused(d.env)) return null;
     const key = telemetryKey(d.env);
     if (!key) return null;
     const { SCHEMA_VERSION, validateEvent } = await d.load();

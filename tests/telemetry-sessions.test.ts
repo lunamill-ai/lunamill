@@ -1,8 +1,17 @@
 import { existsSync, mkdtempSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { recordsDir, withLock } from "../src/telemetry/sessions.mts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { writeCredential } from "../src/lib/credentials.mts";
+import {
+  readRecord,
+  recordsDir,
+  sendingFrom,
+  touch,
+  withLock,
+  writeRecord,
+  type SessionRecord,
+} from "../src/telemetry/sessions.mts";
 
 let dir: string;
 let env: Record<string, string | undefined>;
@@ -85,4 +94,116 @@ describe("a session's lock", () => {
     release();
     await dead;
   });
+});
+
+describe("the moment a session sends from", () => {
+  const FIRST = "2026-12-24T10:00:00.000Z";
+  const SIGN_IN = "2026-12-24T11:00:00.000Z";
+  const KEYED = "2026-12-24T12:00:00.000Z";
+  const RESUMED = "2026-12-24T13:00:00.000Z";
+  const NOW = "2026-12-24T14:00:00.000Z";
+
+  const record = (over: Partial<SessionRecord> = {}): SessionRecord => ({
+    session: "s1",
+    transcript: null,
+    root: dir,
+    repo: "acme/app",
+    clock: join(dir, "clock"),
+    firstSeen: FIRST,
+    taken: [],
+    ...over,
+  });
+  /** The environment of a machine with this key. */
+  const machine = (
+    key:
+      | "with a moment"
+      | "with a moment that is no time"
+      | "variable"
+      | "variable over a moment"
+      | "none",
+  ) => {
+    if (key.includes("a moment"))
+      writeCredential({
+        tool: "telemetry",
+        site: "api.lunamill.ai",
+        values: {
+          LUNAMILL_TELEMETRY_TOKEN: "lmk_1",
+          "signed-in": key.endsWith("no time") ? "soon" : SIGN_IN,
+        },
+        env,
+      });
+    return key.startsWith("variable")
+      ? { ...env, LUNAMILL_TELEMETRY_TOKEN: "lmk_2" }
+      : env;
+  };
+
+  beforeEach(() => {
+    env.XDG_CONFIG_HOME = join(dir, "config");
+    // The test runner turns telemetry off for every other test.
+    vi.stubEnv("LUNAMILL_TELEMETRY", "");
+    vi.stubEnv("DO_NOT_TRACK", "");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    ["with a moment", {}, SIGN_IN],
+    ["with a moment", { firstSeen: KEYED }, KEYED],
+    ["with a moment", { keyedFrom: KEYED }, SIGN_IN],
+    ["with a moment", { sendsFrom: RESUMED }, RESUMED],
+    ["with a moment", { firstSeen: NOW, sendsFrom: RESUMED }, NOW],
+    ["with a moment", { paused: true }, null],
+    ["with a moment that is no time", {}, null],
+    ["with a moment that is no time", { keyedFrom: KEYED }, KEYED],
+    ["variable", {}, null],
+    ["variable", { keyedFrom: KEYED }, KEYED],
+    ["variable", { sendsFrom: RESUMED }, null],
+    ["variable", { keyedFrom: KEYED, sendsFrom: RESUMED }, RESUMED],
+    ["variable", { keyedFrom: NOW, sendsFrom: RESUMED }, NOW],
+    ["variable", { keyedFrom: KEYED, paused: true }, null],
+    ["variable over a moment", {}, null],
+    ["variable over a moment", { keyedFrom: KEYED }, KEYED],
+    ["none", { keyedFrom: KEYED, sendsFrom: RESUMED }, null],
+  ] as const)("with key %s and %o is %s", (key, over, from) => {
+    expect(sendingFrom(machine(key), record(over))).toBe(from);
+  });
+
+  it.each([
+    ["with a moment", {}, {}],
+    ["with a moment", { keyedFrom: KEYED }, {}],
+    ["with a moment", { paused: true }, { sendsFrom: NOW }],
+    ["variable", {}, { keyedFrom: NOW }],
+    ["variable", { keyedFrom: KEYED }, { keyedFrom: KEYED }],
+    [
+      "variable",
+      { paused: true, keyedFrom: KEYED, sendsFrom: RESUMED },
+      { keyedFrom: KEYED, sendsFrom: NOW },
+    ],
+    ["none", { keyedFrom: KEYED }, {}],
+    ["none", { paused: true, sendsFrom: RESUMED }, { sendsFrom: NOW }],
+  ] as const)(
+    "a command that runs with key %s turns %o into %o",
+    (key, before, after) => {
+      writeRecord(env, record(before));
+
+      expect(touch(machine(key), record(before), NOW)).toEqual(record(after));
+      expect(readRecord(env, "s1")).toEqual(record(after));
+    },
+  );
+
+  it("a paused command adds the mark, and changes nothing else", () => {
+    const before = { keyedFrom: KEYED, sendsFrom: RESUMED };
+    writeRecord(env, record(before));
+
+    touch({ ...machine("variable"), DO_NOT_TRACK: "1" }, record(before), NOW);
+
+    expect(readRecord(env, "s1")).toEqual(record({ ...before, paused: true }));
+  });
+
+  it.each(["sendsFrom", "keyedFrom"])(
+    "reads no record whose %s is not a time",
+    (field) => {
+      writeRecord(env, record({ [field]: "soon" }));
+      expect(readRecord(env, "s1")).toBeNull();
+    },
+  );
 });
