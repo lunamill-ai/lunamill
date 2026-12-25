@@ -194,8 +194,10 @@ them.
   session ends, if it is one this run may make, so nothing waits for its
   result. A number that is not known yet, such as the pull request's after
   `lunamill pr open`, is left out. The pull request is marked ready once CI
-  has passed. One its owner marks ready is opened with
-  `lunamill pr open --draft` in place of skipping that step.
+  has passed. One of the three that "Branching, pushing, and review" leaves
+  a draft for its owner, or one `lunamill-trace` leaves a draft untraced, is
+  opened with `lunamill pr open --draft` in place of skipping that step, and
+  no other is.
 - **Commits are handed over with `lunamill pr push`,** once, at the end.
   Nothing is pushed, fetched, or pulled with git, and nothing is signed. A
   commit that changes a file under `.github/workflows/`, other than a merge
@@ -209,7 +211,9 @@ them.
 - **No hook runs,** `commands.before-commit` included. The gate is what
   checks a commit.
 - **A picture can't be attached.** The pull request says so in place of a
-  screenshot, and one whose look the owner picks is opened with `--draft`.
+  screenshot, and is marked ready as any other is, unless something else
+  keeps it a draft: missing pictures alone leave none a draft, and neither
+  does a look the owner settled when the ticket was refined.
 - **What comes before "marked ready" comes before `lunamill pr open`,** the
   fresh-agent trace included, since nobody marks it ready by hand. A
   follow-up alone comes right after it, since it is listed there.
