@@ -68,9 +68,9 @@ and lunamill.ai drops it again when it arrives.
 - **Every pull request in the repository,** your teammates' included, once
   [builds in the cloud](cloud-builds.md#the-report-job) report: its number and
   dates, and never who opened it.
-- **The history of a pull request or a ticket you work on,** from before
-  you signed in too: each state it reached and each CI run, with its date,
-  as your code host records them.
+- **The history of a pull request or a ticket you work on,** when a session
+  runs a `lunamill` command on it, from before you signed in too: each state
+  it reached and each CI run, with its date, as your code host records them.
 - **Commit hashes,** on CI runs.
 - **The names of your repository's own skills and agents,** such as
   `deploy-preview`, and of plugins from a marketplace your repository adds,

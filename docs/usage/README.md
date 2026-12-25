@@ -23,8 +23,9 @@ only send usage. It is kept in
 [the file on your machine](../security/credentials.md#the-file-on-your-machine),
 which a [session](../reference/glossary.md#session) can't read.
 
-**Signing in sends nothing from before it.** A session that is running when
-you sign in sends what it does from then on, so your dashboard starts empty.
+**Signing in sends nothing your sessions did before it.** A session that is
+running when you sign in sends what it does from then on, so your dashboard
+starts empty.
 
 An account with no invitation sees this, and nothing is sent. There is no way
 to ask for one yet:
@@ -94,8 +95,9 @@ were still waiting when you signed out are dropped, and `logout` says how
 many.
 
 - **To pause it,** set `DO_NOT_TRACK=1` or `LUNAMILL_TELEMETRY=off` in the
-  environment you start a session in. That session is never sent, also
-  after you unset it ([The environment](commands.md#the-environment)).
+  environment you start a session in. What it does while paused is never
+  sent, also after you unset it
+  ([The environment](commands.md#the-environment)).
 - **For one repository,** you can't yet. A setting for it is _Planned_
   ([What is built](../developing.md#what-is-built)).
 - **For builds in the cloud,** see
@@ -105,8 +107,8 @@ many.
 
 Signed in or not, Lunamill keeps a small record of each session on your
 machine: its ID, where its transcript is, its repository, when it
-started, and whether it ran paused. The cost a session posts on a ticket
-counts from it. The transcript's place is never sent.
+started, and whether it ran paused. Lunamill uses the start to work out the
+cost a session posts on a ticket. The transcript's place is never sent.
 
 ## When something goes wrong
 

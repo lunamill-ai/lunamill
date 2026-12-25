@@ -108,8 +108,8 @@ rest, and exits 1.
 | `LUNAMILL_TELEMETRY_TOKEN` | Holds a key to send with, in place of the machine's own. A session is sent from when it first ran with it. Builds in the cloud get theirs this way |
 
 A pause is read from each session's environment: when it starts, when a
-`lunamill` command records its work, and when it ends. A session that ran
-paused is never sent, also after the pause is over.
+`lunamill` command records its work, and when it ends. What a session does
+while paused is never sent, also after the pause is over.
 
 - **A session you resume without the variable** sends what it does from
   then on.
