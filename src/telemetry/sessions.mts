@@ -7,13 +7,22 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { paused, signInAt, spoolDir, telemetryKey } from "./settings.mts";
+import {
+  maySend,
+  paused,
+  signInAt,
+  spoolDir,
+  stagesOnly,
+  telemetryKey,
+  type Says,
+} from "./settings.mts";
 
 type Env = Record<string, string | undefined>;
 
@@ -40,8 +49,18 @@ export type SessionRecord = {
   agentSessions?: string[];
   /** There while the session last ran with telemetry paused. */
   paused?: true;
-  /** When it last came out of a pause. */
+  /** There from when it was found with telemetry off in its repository's
+   * config until its own command finds it on. */
+  off?: true;
+  /** When it last came out of a pause, or its repository's telemetry went
+   * back on. */
   sendsFrom?: string;
+  /** There from when it was found with `telemetry.detail: stages` until its
+   * own command finds `skills`. */
+  stages?: true;
+  /** When its repository last went back to `skills`: no skill or agent is
+   * named from before. */
+  namesFrom?: string;
   /** Since when it has run with a key that has no sign-in moment; not there
    * while it last ran with no key, or with one that has a moment. */
   keyedFrom?: string;
@@ -71,6 +90,7 @@ export function readRecord(env: Env, session: string): SessionRecord | null {
         r.firstSeen,
         r.sendsFrom ?? r.firstSeen,
         r.keyedFrom ?? r.firstSeen,
+        r.namesFrom ?? r.firstSeen,
       ].some((t) => Number.isNaN(Date.parse(t)))
     )
       return null;
@@ -94,15 +114,29 @@ export function writeRecord(env: Env, record: SessionRecord): void {
   renameSync(`${path}.tmp`, path);
 }
 
+/** Whether two paths are one folder, by whatever links they name it. */
+export function sameFolder(a: string, b: string): boolean {
+  const real = (path: string) => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return path;
+    }
+  };
+  return a === b || real(a) === real(b);
+}
+
 /** The session's record, made now with `fresh` when it has none. */
 export function ensureRecord(env: Env, fresh: SessionRecord): SessionRecord {
   const found = readRecord(env, fresh.session);
   if (found) {
-    // A command can fill in what the hook could not tell.
+    // A command can fill in what the hook could not tell, but one that runs
+    // in another repository does not know this one's name.
     const filled = {
       ...found,
       transcript: found.transcript ?? fresh.transcript,
-      repo: found.repo ?? fresh.repo,
+      repo:
+        found.repo ?? (sameFolder(found.root, fresh.root) ? fresh.repo : null),
     };
     if (filled.transcript !== found.transcript || filled.repo !== found.repo)
       writeRecord(env, filled);
@@ -137,10 +171,43 @@ export function touch(
   return touched;
 }
 
+/** Notes in the session's record what its repository's config was found to
+ * say, and returns the record as it is then. Only a command of the session's
+ * own passes `lifts`, which takes a mark off: another's sweep would do it at
+ * a moment the session knows nothing of. Config that can't be read changes
+ * nothing. */
+export function found(
+  env: Env,
+  given: SessionRecord,
+  says: Says,
+  o: { now: string; lifts: boolean },
+): SessionRecord {
+  if (says.state === "unreadable") return given;
+  // Reading the config took a moment, in which another send may have written
+  // the record.
+  const record = readRecord(env, given.session) ?? given;
+  const next = { ...record };
+  if (!maySend(says)) next.off = true;
+  else {
+    if (record.off && o.lifts) {
+      delete next.off;
+      next.sendsFrom = o.now;
+    }
+    if (stagesOnly(says)) next.stages = true;
+    else if (record.stages && o.lifts) {
+      delete next.stages;
+      next.namesFrom = o.now;
+    }
+  }
+  if (next.off === record.off && next.stages === record.stages) return record;
+  writeRecord(env, next);
+  return next;
+}
+
 /** The moment the session sends from: nothing dated before it is sent. Null
  * when nothing of the session may be sent. */
 export function sendingFrom(env: Env, record: SessionRecord): string | null {
-  if (record.paused || telemetryKey(env) === null) return null;
+  if (record.paused || record.off || telemetryKey(env) === null) return null;
   const keyed = signInAt(env) ?? record.keyedFrom;
   if (keyed === undefined) return null;
   return [record.firstSeen, keyed, record.sendsFrom ?? keyed].reduce(later);

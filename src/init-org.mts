@@ -352,9 +352,17 @@ export async function main(argv: string[], d: InitOrgDeps): Promise<number> {
     return stop(`Could not reach the code host: ${message(e)}`);
   }
   const needsPreset = files[PRESET_FILE] === null;
+  let usageOff = false;
   if (!needsPreset) {
     try {
-      parsePreset(files[PRESET_FILE]!, PRESET_FILE, load);
+      const { telemetry } = parsePreset(
+        files[PRESET_FILE]!,
+        PRESET_FILE,
+        load,
+      ) as { telemetry?: boolean | { enabled?: boolean } };
+      usageOff =
+        (typeof telemetry === "object" ? telemetry.enabled : telemetry) ===
+        false;
     } catch (e) {
       return notValid(d, message(e));
     }
@@ -558,19 +566,23 @@ export async function main(argv: string[], d: InitOrgDeps): Promise<number> {
   }
 
   // The usage of builds in the cloud, offered only where this machine
-  // sends its own.
+  // sends its own and the preset lets a repository's be sent.
   const sending = telemetryOn(d.env ?? process.env);
   const usageStored = secrets.includes(USAGE_SECRET);
   const usage =
-    sending && !usageStored ? await d.ask.confirm(USAGE_QUESTION, true) : false;
-  const usageOn =
+    sending && !usageStored && !usageOff
+      ? await d.ask.confirm(USAGE_QUESTION, true)
+      : false;
+  const usageRow =
     sending && usageStored
       ? say.row(
           "usage",
-          [
-            "on: cloud builds send their usage to lunamill.ai. To stop: ",
-            say.copy(`gh secret delete ${USAGE_SECRET} --org ${org}`),
-          ],
+          usageOff
+            ? `off: ${PRESET_FILE} sets telemetry: false. The secret stays stored for repositories that set telemetry: true.`
+            : [
+                "on: cloud builds send their usage to lunamill.ai. To stop: ",
+                say.copy(`gh secret delete ${USAGE_SECRET} --org ${org}`),
+              ],
           { width: 9 },
         )
       : null;
@@ -629,12 +641,12 @@ export async function main(argv: string[], d: InitOrgDeps): Promise<number> {
   ];
   if (!rows.length) {
     d.out(say.text(`✓ ${org} is set up. Nothing to do.`));
-    if (usageOn) d.out(usageOn);
+    if (usageRow) d.out(usageRow);
     d.out(say.BLANK);
     for (const l of addresses) d.out(say.text(l));
     return 0;
   }
-  if (usageOn) d.out(usageOn);
+  if (usageRow) d.out(usageRow);
   d.out(say.BLANK);
   d.out(say.heading("This is everything setup will do:"));
   const lines = rows.map(([label, text]) => say.row(label, text, { width: 9 }));

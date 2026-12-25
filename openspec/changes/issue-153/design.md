@@ -2,6 +2,16 @@
 
 Line numbers are of `main` at `287cf03`, which holds #230, merged as pull request #237. Read `openspec/specs/telemetry-session-send/spec.md` first: this ticket adds to its pause, its touch, and the moment a session sends from.
 
+## As built
+
+Where the code differs from "Where it goes":
+
+- **One send reads the config once.** `EmitDeps` and `SendDeps` carry the answer, `says`, and not the `root` and `own` to ask again with, so a send that starts by one answer can't finish by another.
+- **`repositorySays` is two functions,** `checkoutSays` for the command's own checkout and `repositorySays` for another repository's, in place of the `own` argument. `rootOf` is `findSession`, which asks the right one and marks the record.
+- **`recordingIn` is `recordingHere`,** and `record` leaves the check to `emit`, since it reads nothing first.
+- **`lunamill init` asks `standing()`,** the settings as the file will stand with its presets, which reads both forms and the preset in one place.
+- **`lunamill pr ticket` also checks where it opens the config,** in `run`: with a lock that can't be read, `run` stopped with that error before the `ticket` case could print line 32's.
+
 ## Where it goes
 
 In `lunamill-ai/lunamill`:

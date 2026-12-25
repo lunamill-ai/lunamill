@@ -48,13 +48,15 @@ Last error: https://api.lunamill.ai answered 503.
 Next try: 2026-12-24T14:10:07.220Z.
 ```
 
-| First line                                         | What it means                                                                                                                |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `On: sending to …`                                 | It is working                                                                                                                |
-| `On, but the last event was not recorded: REASON.` | Lunamill couldn't write the event on this machine. [What to check](README.md#it-says-on-but-the-last-event-was-not-recorded) |
-| `Off: no key. Run lunamill login.`                 | This machine isn't signed in                                                                                                 |
-| `Off: DO_NOT_TRACK is set.`                        | Your environment pauses it. Unset the variable to send again. [A session that ran meanwhile is never sent](#the-environment) |
-| `Off: LUNAMILL_TELEMETRY is off.`                  | The same, for that variable                                                                                                  |
+| First line                                                  | What it means                                                                                                                |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `On: sending to …`                                          | It is working                                                                                                                |
+| `On, but the last event was not recorded: REASON.`          | Lunamill couldn't write the event on this machine. [What to check](README.md#it-says-on-but-the-last-event-was-not-recorded) |
+| `Off: no key. Run lunamill login.`                          | This machine isn't signed in                                                                                                 |
+| `Off: DO_NOT_TRACK is set.`                                 | Your environment pauses it. Unset the variable to send again. [A session that ran meanwhile is never sent](#the-environment) |
+| `Off: LUNAMILL_TELEMETRY is off.`                           | The same, for that variable                                                                                                  |
+| `Off: telemetry is false in this repository's config.`      | The repository's owner turned it off with [`telemetry: false`](../reference/config/telemetry.md#telemetry)                   |
+| `Off: .lunamill/config.lock is missing. Run: lunamill sync` | The repository's config can't be read, so nothing about it is sent. Run what the line says                                   |
 
 A line that starts `Refused:` names a kind of event Lunamill made and then
 didn't send, because a field in it wasn't valid. That is a fault in Lunamill,

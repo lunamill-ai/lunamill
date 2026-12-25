@@ -42,6 +42,8 @@ export type Reporting = {
   tickets: Tickets;
   codeHost: CodeHost;
   repository: string;
+  /** Whether the repository's config lets its usage be sent. */
+  telemetry: boolean;
   /** The ticket system, as `tickets.type` names it. */
   type: string;
   /** The lunamill label's name in this repository. */
@@ -76,6 +78,7 @@ export async function openFromSettings(): Promise<Reporting> {
     tickets,
     codeHost: openCodeHost(settings.repository, settings.codeHost.type),
     repository: settings.repository,
+    telemetry: settings.telemetry.enabled,
     type: settings.tickets.type,
     label: settings.tickets.labels.lunamill,
     board: settings.tickets.board,
@@ -189,13 +192,15 @@ export async function report(argv: string[], d: ReportDeps): Promise<number> {
     d.err("Usage: lunamill telemetry report [--pr N | --days D]");
     return 2;
   }
-  const key = telemetryKey(d.env);
-  if (paused(d.env) || !key) {
+  const off = () => {
     d.out("Telemetry is off: sent nothing.");
     return 0;
-  }
-  const t = await loadTelemetry();
+  };
+  const key = telemetryKey(d.env);
+  if (paused(d.env) || !key) return off();
   const o = await d.open();
+  if (!o.telemetry) return off();
+  const t = await loadTelemetry();
   const failed: string[] = [];
   const fail = (what: string, reason: string) =>
     failed.push(`✗ Could not read ${what}: ${reason}.`);

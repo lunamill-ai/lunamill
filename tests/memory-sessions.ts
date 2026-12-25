@@ -19,6 +19,7 @@ export function memorySessions(now: () => string) {
       return seen.get(session)!;
     },
     locked: async (_session, fn) => fn(),
+    quietHere: async () => false,
     send: async (session, repo, windows) => {
       sent.push({ session, repo, windows });
     },

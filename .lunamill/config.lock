@@ -109,6 +109,9 @@ settings:
   pr-review:
     enabled: true                                                              # lunamill-ai/lunamill-config
     rounds: 2                                                                  # default
+  telemetry:
+    enabled: true                                                              # default
+    detail: skills                                                             # default
   merge:
     automatic:
       allow: []                                                                # default

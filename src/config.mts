@@ -258,6 +258,9 @@ export type Settings = {
   /** The automated review of pull requests, and how many of its rounds a
    * session answers. */
   prReview: { enabled: boolean; rounds: number };
+  /** Whether usage about the repository may be sent to lunamill.ai, and
+   * how much below each stage. */
+  telemetry: { enabled: boolean; detail: Detail };
   merge: {
     /** The pull requests that merge themselves. */
     automatic: { allow: string[]; deny: string[]; commands: string[] };
@@ -289,6 +292,11 @@ export type ApprovalPolicy = {
 export const RULE_NUMBERS = {
   "small-change-lines": 30,
 } as const;
+
+/** How much usage is sent below each stage: each skill and agent, or
+ * nothing. The first is the default. */
+export const DETAILS = ["skills", "stages"] as const;
+export type Detail = (typeof DETAILS)[number];
 
 /** How many rounds of the automated review a session answers, by
  * default. */
@@ -383,6 +391,7 @@ export const SETTINGS_KEYS: Record<string, readonly string[]> = {
     "cloud",
     "plugins",
     "pr-review",
+    "telemetry",
     "merge",
     "rules",
   ],
@@ -410,6 +419,7 @@ export const SETTINGS_KEYS: Record<string, readonly string[]> = {
   "commands[]": ["run", "in", "files"],
   "presets[]": ["name", "in"],
   "pr-review": ["enabled", "rounds"],
+  telemetry: ["enabled", "detail"],
   merge: ["automatic", "approval-policies"],
   "merge.automatic": ["allow", "deny", "commands"],
   "merge.approval-policies[]": ["name", "run", "agent", "in", "files", "off"],
@@ -1579,6 +1589,7 @@ export function parseSettings(
     testReviewersWritten,
     mockupsOff,
     prReview: prReviewOf(top["pr-review"]),
+    telemetry: telemetryOf(top.telemetry),
     merge: {
       automatic: {
         allow: strings(automatic.allow, "merge.automatic.allow"),
@@ -1628,6 +1639,23 @@ function prReviewOf(v: unknown): Settings["prReview"] {
     enabled: (o.enabled as boolean | undefined) ?? false,
     rounds: wholeNumber(o.rounds, "pr-review.rounds", REVIEW_ROUNDS),
   };
+}
+
+/** `telemetry`: true or false, read as `enabled`, or a block. */
+function telemetryOf(v: unknown): Settings["telemetry"] {
+  if (typeof v === "boolean" || v === undefined)
+    return { enabled: v ?? true, detail: DETAILS[0] };
+  if (!isObj(v) || Object.keys(v).length === 0)
+    return fail(
+      "telemetry",
+      "must be true, false, or a block of enabled and detail: write telemetry: false to turn it off",
+    );
+  const { enabled = true, detail = DETAILS[0] } = object(v, "telemetry");
+  if (typeof enabled !== "boolean")
+    return fail("telemetry.enabled", "must be true or false");
+  if (!DETAILS.includes(detail as Detail))
+    return fail("telemetry.detail", `must be ${DETAILS.join(" or ")}`);
+  return { enabled, detail: detail as Detail };
 }
 
 /** One line for each pattern that matches none of `files`: a stale pattern
@@ -2486,8 +2514,9 @@ export async function main(argv: string[], d: Deps): Promise<number> {
   }
   // A block that turns a part on by being written, so its key prints
   // which.
-  if (command === "pr-review") {
-    d.out(say.text(s.prReview.enabled ? "on" : "off"));
+  if (command === "pr-review" || command === "telemetry") {
+    const { enabled } = command === "telemetry" ? s.telemetry : s.prReview;
+    d.out(say.text(enabled ? "on" : "off"));
     return 0;
   }
   const site = s.sites[0];

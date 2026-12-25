@@ -205,6 +205,23 @@ describe("combining presets", () => {
     },
   );
 
+  it.each([
+    ["on", ["telemetry: true"], true, "skills"],
+    ["on", ["telemetry:", "  enabled: true"], true, "skills"],
+    ["off", ["telemetry:", "  detail: stages"], false, "stages"],
+    ["off", [], false, "skills"],
+  ] as const)(
+    "leaves telemetry %s under a preset's telemetry: false and the repository's %j",
+    async (_, body, enabled, detail) => {
+      root = repo(own([ACME, NODE], [...body]));
+      installAcme(root, `${ACME_SETTINGS}telemetry: false\n`);
+      expect((await resolveAt(root)).settings.telemetry).toEqual({
+        enabled,
+        detail,
+      });
+    },
+  );
+
   it("adds up every layer's cloud.allowed-hosts, each once", async () => {
     root = repo(
       own([ACME], ["cloud:", "  allowed-hosts: [own.example, shared.example]"]),
@@ -743,6 +760,24 @@ describe("lunamill config explain with presets", () => {
     );
     expect(lineOf(out, "repository:")).toBe("repository: acme/billing");
   });
+
+  it.each([
+    [[], /^ {2}enabled: false +# acme\/lunamill-config$/],
+    [["telemetry: true"], /^ {2}enabled: true +# over acme\/lunamill-config$/],
+  ])(
+    "marks telemetry.enabled under a preset's false and the repository's %j",
+    async (body, enabled) => {
+      root = repo(own([ACME, NODE], body));
+      installAcme(root, `${ACME_SETTINGS}telemetry: false\n`);
+      const { out } = await explain();
+      const at = out.indexOf("telemetry:");
+      expect(out.slice(at + 1, at + 4)).toEqual([
+        expect.stringMatching(enabled),
+        expect.stringMatching(/^ {2}detail: skills +# default$/),
+        "merge:",
+      ]);
+    },
+  );
 
   it("marks each item of a list that adds up with the layer it came from", async () => {
     acme([ACME, NODE], ["merge:", "  automatic:", "    deny: [node]"]);

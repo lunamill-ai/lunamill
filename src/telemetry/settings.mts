@@ -1,10 +1,13 @@
 // Where telemetry goes and whether it may: hidden until telemetry is
 // released, and only for a machine or a run that holds an ingest key. No key,
 // no send: without one nothing is written or sent, so a fresh install does
-// nothing at all.
+// nothing at all. A repository's `telemetry` can only turn it off.
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { Detail } from "../config.mts";
 import { hasEntry, keptText, readCredential } from "../lib/credentials.mts";
+import { CONFIG_FILE } from "../lib/layout.mts";
 
 type Env = Record<string, string | undefined>;
 
@@ -53,6 +56,66 @@ export function turnedOff(env: Env): string | null {
  * own environment can turn it off too, as the test runner's does. */
 export const paused = (env: Env): boolean =>
   turnedOff(process.env) !== null || turnedOff(env) !== null;
+
+/** What a checkout's config says of telemetry: nothing where Lunamill is not
+ * set up, and why where the config can't be read. */
+export type Says =
+  | { state: "none" }
+  | { state: "on"; detail: Detail }
+  | { state: "off" }
+  | { state: "unreadable"; reason: string };
+
+type Config = typeof import("../config.mts");
+
+/** What the config at a root says of telemetry. Never throws. */
+async function saysAt(env: Env, root: (c: Config) => string): Promise<Says> {
+  try {
+    // Imported here, so a machine with no key loads none of it.
+    const config = await import("../config.mts");
+    const at = root(config);
+    if (
+      !env.LUNAMILL_LOCK &&
+      !env.LUNAMILL_CONFIG &&
+      !existsSync(join(at, CONFIG_FILE))
+    )
+      return { state: "none" };
+    const { telemetry } = await config.loadSettings(
+      config.defaultDeps(at, env),
+    );
+    return telemetry.enabled
+      ? { state: "on", detail: telemetry.detail }
+      : { state: "off" };
+  } catch (error) {
+    return {
+      state: "unreadable",
+      reason: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+/** What the config of the checkout a command runs in says of telemetry, read
+ * as the command reads it. */
+export const checkoutSays = (
+  env: Env,
+  cwd: string = process.cwd(),
+): Promise<Says> => saysAt(env, (config) => config.repoRoot(cwd));
+
+/** What the config of the repository whose checkout is at `root` says of
+ * telemetry. LUNAMILL_LOCK and LUNAMILL_CONFIG are not read: they name the
+ * config of the checkout the command runs in. */
+export const repositorySays = (env: Env, root: string): Promise<Says> =>
+  saysAt(
+    { ...env, LUNAMILL_LOCK: undefined, LUNAMILL_CONFIG: undefined },
+    () => root,
+  );
+
+/** Whether an event about the repository may be recorded. */
+export const maySend = (says: Says): boolean =>
+  says.state === "on" || says.state === "none";
+
+/** Whether no skill or agent of the repository's may be named. */
+export const stagesOnly = (says: Says): boolean =>
+  says.state === "on" && says.detail === "stages";
 
 export type Key = { key: string; source: "env" | "file" };
 

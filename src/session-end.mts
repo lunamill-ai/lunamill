@@ -6,6 +6,7 @@ import { branchDeps } from "./lib/default-branch.mts";
 import { readInput } from "./lib/hook-input.mts";
 import {
   endSession,
+  findSession,
   freshRecord,
   sweep,
   type SendDeps,
@@ -15,6 +16,7 @@ import {
   touch,
   type SessionRecord,
 } from "./telemetry/sessions.mts";
+import type { Says } from "./telemetry/settings.mts";
 
 type Env = Record<string, string | undefined>;
 
@@ -52,6 +54,8 @@ export type Deps = {
   /** The settings' repository, or null. */
   repository: () => Promise<string | null>;
   now: () => Date;
+  /** The checkout the hook runs in; the working directory when left out. */
+  cwd?: string;
   /** A record for a session Lunamill has not seen. */
   fresh?: (
     session: string,
@@ -60,9 +64,12 @@ export type Deps = {
   send?: SendDeps & { now?: () => number; waitMs?: number };
 };
 
-/** Makes the session's record when it has none, touches it, and returns it,
- * or null when the input and the environment name no session. */
-export async function recordOf(d: Deps): Promise<SessionRecord | null> {
+/** Makes the session's record when it has none, touches it, notes in it what
+ * its repository's config says of telemetry, and returns both, or null when
+ * the input and the environment name no session. */
+export async function recordOf(
+  d: Deps,
+): Promise<{ record: SessionRecord; says: Says } | null> {
   const named = hookSession(d.input, d.env);
   if (!named) return null;
   const repo = await d.repository().catch(() => null);
@@ -77,17 +84,21 @@ export async function recordOf(d: Deps): Promise<SessionRecord | null> {
       ? d.fresh(named.session, o)
       : freshRecord(named.session, { env: d.env, ...o }),
   );
-  return touch(d.env, record, o.now);
+  return findSession(d.env, touch(d.env, record, o.now), {
+    now: o.now,
+    cwd: d.cwd,
+  });
 }
 
 export async function main(d: Deps): Promise<number> {
   try {
-    const record = await recordOf(d);
-    if (!record) return 0;
+    const own = await recordOf(d);
+    if (!own) return 0;
+    const { record, says } = own;
     // Only this sweep reads a session again after runs are read
     // differently: it runs in the background, so no command waits on it.
     await sweep(d.env, record.session, { ...d.send, reread: true });
-    await endSession(record, d.env, { waitMs: 5000, ...d.send });
+    await endSession(record, d.env, { waitMs: 5000, ...d.send, says });
   } catch {
     // Nothing is shown, and the next command's sweep tries again.
   }

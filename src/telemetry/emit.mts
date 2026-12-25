@@ -16,7 +16,16 @@ import { RULES_FILE } from "../lib/layout.mts";
 import { isSingleFile } from "../lib/package-root.mts";
 import { send, type Sent } from "./send.mts";
 import { markTaken } from "./sessions.mts";
-import { apiUrl, paused, spoolDir, telemetryKey } from "./settings.mts";
+import {
+  apiUrl,
+  checkoutSays,
+  maySend,
+  paused,
+  spoolDir,
+  stagesOnly,
+  telemetryKey,
+  type Says,
+} from "./settings.mts";
 import { Spool } from "./spool.mts";
 
 type Env = Record<string, string | undefined>;
@@ -43,6 +52,9 @@ export type EmitDeps = {
   /** Send right away, or only add to the spool. */
   send: boolean;
   load: () => Promise<Telemetry>;
+  /** What the config of the repository the events are about says; the
+   * command's own checkout's when left out. */
+  says?: Says;
 };
 
 type Telemetry = typeof import("@lunamill-ai/telemetry");
@@ -127,8 +139,23 @@ export function skillsHash(cwd: string): string | null {
   return hash.digest("hex").slice(0, 12);
 }
 
+/** The events as a repository with `telemetry.detail: stages` sends them:
+ * no skill's or agent's run, and no request that says whose it is. */
+const withoutRuns = (events: Emitted[]): Emitted[] =>
+  events
+    .filter((e) => e.type !== "run.started" && e.type !== "run.ended")
+    .map((e) =>
+      e.type === "session.request"
+        ? {
+            ...e,
+            data: { ...(e.data as EventData["session.request"]), agent: null },
+          }
+        : e,
+    );
+
 /** Adds the events to the spool and sends what waits. Returns what the
- * send did, or null when telemetry is off or there is no key. */
+ * send did, or null when telemetry is off, for this machine or in the
+ * repository's config, or there is no key. */
 export async function emit(
   events: Emitted | Emitted[],
   given: Partial<EmitDeps> = {},
@@ -138,6 +165,9 @@ export async function emit(
     if (paused(d.env)) return null;
     const key = telemetryKey(d.env);
     if (!key) return null;
+    const says = d.says ?? (await checkoutSays(d.env, d.cwd));
+    if (!maySend(says)) return null;
+    const all = Array.isArray(events) ? events : [events];
     const { SCHEMA_VERSION, validateEvent } = await d.load();
     const spool = new Spool(spoolDir(d.env));
     const version = installedVersion();
@@ -146,7 +176,7 @@ export async function emit(
     let recorded = 0;
     let refused: string | null = null;
     const refusals = { ...spool.state().refused };
-    for (const e of Array.isArray(events) ? events : [events]) {
+    for (const e of stagesOnly(says) ? withoutRuns(all) : all) {
       const checked = validateEvent({
         id: randomUUID(),
         v: SCHEMA_VERSION,

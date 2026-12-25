@@ -2,8 +2,9 @@
 // time, each skill and agent run, and each window of what it worked on.
 // A command that closes a window sends, and so do `lunamill session-end`
 // and the sweep, which close the window a session left open. An event is
-// sent until the app has taken it, and only from the moment `sendingFrom`
-// gives for the session.
+// sent until the app has taken it, only from the moment `sendingFrom` gives
+// for the session, and only while the config of the session's repository
+// lets it.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -58,17 +59,26 @@ import {
 import { recording } from "./record.mts";
 import {
   ensureRecord,
+  found,
   later,
   listRecords,
   readRecord,
   removeRecord,
+  sameFolder,
   sendingFrom,
   touch,
   withLock,
   writeRecord,
   type SessionRecord,
 } from "./sessions.mts";
-import { spoolDir } from "./settings.mts";
+import {
+  checkoutSays,
+  maySend,
+  repositorySays,
+  spoolDir,
+  stagesOnly,
+  type Says,
+} from "./settings.mts";
 import { Spool } from "./spool.mts";
 
 type Env = Record<string, string | undefined>;
@@ -86,6 +96,9 @@ export type Window = {
   repo?: string | null;
   /** The agent that worked it, by its run, when it is an agent's own. */
   agent?: string;
+  /** There when it is not sent: the repository it would be sent under had
+   * telemetry off, or config that could not be read, as it closed. */
+  quiet?: true;
 };
 
 const HOUR = 60 * 60_000;
@@ -217,6 +230,10 @@ export function sessionEvents(
     session: string;
     repo: string | null;
     from: string;
+    /** Since when a skill or agent may be named, or null for never; `from`
+     * when left out. A run from before is not sent, and a request is sent
+     * with no agent. */
+    names?: string | null;
     final: boolean;
     where: Omit<Where, "final">;
     ids: Ids;
@@ -228,6 +245,8 @@ export function sessionEvents(
   },
 ): Emitted[] {
   const from = Date.parse(o.from);
+  const names =
+    o.names === null ? Infinity : Math.max(from, Date.parse(o.names ?? o.from));
   const place = {
     repo: o.repo,
     session: o.session,
@@ -253,7 +272,7 @@ export function sessionEvents(
         model: r.model,
         ...r.tokens,
         ...(usd === null ? {} : { usd }),
-        agent: r.agent,
+        agent: Date.parse(r.at) < names ? null : r.agent,
       },
     });
   }
@@ -279,7 +298,7 @@ export function sessionEvents(
     }
   try {
     for (const run of runsIn(files, { ...o.where, final: o.final })) {
-      if (Date.parse(run.at) < from) continue;
+      if (Date.parse(run.at) < names) continue;
       events.push(
         ...runEventsOf(
           run,
@@ -428,9 +447,10 @@ export function closeAgents(
 }
 
 /** Sends what the session's transcripts hold and the app has not taken,
- * with the windows just closed. Quiet with telemetry off, or when the
- * session may not be sent, before it reads anything. Returns the `id` of
- * each event it put in the queue. */
+ * with the windows just closed. Quiet with telemetry off, on this machine or
+ * in the config of the session's repository, or when the session may not be
+ * sent, before it reads anything. Returns the `id` of each event it put in
+ * the queue. */
 export async function sendSession(
   record: SessionRecord,
   o: { env: Env; windows: Window[]; final: boolean },
@@ -439,6 +459,8 @@ export async function sendSession(
   if (!recording(o.env)) return [];
   const from = sendingFrom(o.env, record);
   if (from === null) return [];
+  const says = deps.says ?? (await repositorySays(o.env, record.root));
+  if (!maySend(says)) return [];
   const ids = await (deps.load ?? loadTelemetry)();
   const files = filesOf(record, o.env, deps.read);
   const tied = Object.keys(
@@ -450,6 +472,9 @@ export async function sendSession(
         session: record.session,
         repo: record.repo,
         from,
+        // Left out here and not in `emit` alone: a session counts as sent
+        // only once every event made for it has been taken.
+        names: record.stages || stagesOnly(says) ? null : record.namesFrom,
         final: o.final,
         where: whereFor(record.root, o.env),
         ids,
@@ -458,13 +483,14 @@ export async function sendSession(
       })
     : [];
   for (const w of o.windows) {
+    if (w.quiet) continue;
     const e = workEvent(w, { ...record, from, ids });
     if (e) events.push(e);
   }
   const taken = new Set(record.taken);
   for (const q of new Spool(spoolDir(o.env)).list()) taken.add(q.event.id);
   const fresh = events.filter((e) => !taken.has(e.id!));
-  if (fresh.length > 0) await emit(fresh, { env: o.env, ...deps });
+  if (fresh.length > 0) await emit(fresh, { env: o.env, ...deps, says });
   return fresh.map((e) => e.id!);
 }
 
@@ -501,7 +527,8 @@ function lastEntry(files: TranscriptFile[]): string | null {
 /** Closes the window the session left open, at its last entry, and sends
  * everything it holds, each transcript's newest request and the end of
  * each skill still open included. Holds the session's lock while it
- * closes. With telemetry off, or when the session may not be sent, it reads
+ * closes. With telemetry off, on this machine or in the config of the
+ * session's repository, or when the session may not be sent, it reads
  * nothing and leaves the clock. */
 export async function endSession(
   record: SessionRecord,
@@ -509,6 +536,8 @@ export async function endSession(
   deps: SendDeps & { waitMs?: number } = {},
 ): Promise<void> {
   if (!recording(env) || sendingFrom(env, record) === null) return;
+  const says = deps.says ?? (await repositorySays(env, record.root));
+  if (!maySend(says)) return;
   const files = filesOf(record, env, deps.read);
   const last = files ? lastEntry(files) : null;
   const windows: Window[] = [];
@@ -526,6 +555,7 @@ export async function endSession(
         pr: clock.pr ?? null,
         stage: (clock.stage as Stage | null | undefined) ?? null,
         ...(clock.pr != null && clock.prRepo ? { repo: clock.prRepo } : {}),
+        ...(clock.pr != null && clock.prQuiet ? { quiet: true } : {}),
       });
       writeClockAt(record.clock, {
         ...clock,
@@ -547,7 +577,11 @@ export async function endSession(
     { waitMs: deps.waitMs ?? 0 },
   );
   if (locked === null) return;
-  const sent = await sendSession(record, { env, windows, final: true }, deps);
+  const sent = await sendSession(
+    record,
+    { env, windows, final: true },
+    { ...deps, says },
+  );
   // Once the app has taken all of it, the sweep leaves it alone until its
   // transcripts are written again, or runs are read differently.
   const after = readRecord(env, record.session);
@@ -565,8 +599,9 @@ export async function endSession(
 
 /** Before a send of its own, sends for every other session on the machine
  * whose transcripts have been quiet for an hour, and forgets those whose
- * transcripts are gone or older than 30 days. One that may not be sent, or
- * was last written before the moment it sends from, is passed over. A
+ * transcripts are gone or older than 30 days. One that may not be sent, was
+ * last written before the moment it sends from, or whose repository has
+ * telemetry off or config that can't be read, is passed over. A
  * session it has swept since it was last written is left alone, unless
  * `reread` is set and this Lunamill reads runs in a way that has not swept
  * it: only `lunamill session-end` sets it, since it runs in the background.
@@ -584,6 +619,7 @@ export async function sweep(
   } catch {
     return;
   }
+  const said = new Map<string, Says>();
   for (const record of records) {
     if (record.session === except) continue;
     try {
@@ -601,7 +637,14 @@ export async function sweep(
           record.sweptWith?.includes(deps.reading ?? runsReading()))
       )
         continue;
-      await endSession(record, env, deps);
+      const says =
+        said.get(record.root) ?? (await repositorySays(env, record.root));
+      said.set(record.root, says);
+      const marked = found(env, record, says, {
+        now: new Date(now).toISOString(),
+        lifts: false,
+      });
+      await endSession(marked, env, { ...deps, says });
     } catch {
       continue;
     }
@@ -614,6 +657,9 @@ export type Sessions = {
   /** When Lunamill first saw the session, making its record now, with now
    * as first seen, when it has none, and touching it. */
   firstSeen: (session: string, repo: string | null) => string;
+  /** Whether a window sent under the repository the command runs in is kept
+   * back: its telemetry is off, or its config can't be read. */
+  quietHere: () => Promise<boolean>;
   /** Runs `fn` holding the session's lock, waiting for another closer. */
   locked: (session: string, fn: () => void) => Promise<void>;
   /** Sweeps the machine's other sessions, then touches this one and sends
@@ -671,29 +717,53 @@ export function freshRecord(
   };
 }
 
+/** What the config of the session's repository says, read by one of the
+ * session's own commands, run at `cwd`, and the session's record once that is
+ * noted there. The checkout at `cwd` answers when it is one of that
+ * repository's, a worktree with a lock of its own included, and otherwise
+ * the repository's main checkout does. */
+export async function findSession(
+  env: Env,
+  record: SessionRecord,
+  o: { now: string; cwd?: string },
+): Promise<{ record: SessionRecord; says: Says }> {
+  const says = await (sameFolder(mainCheckout(o.cwd), record.root)
+    ? checkoutSays(env, o.cwd)
+    : repositorySays(env, record.root));
+  return {
+    record: found(env, record, says, { now: o.now, lifts: true }),
+    says,
+  };
+}
+
 /** The sessions of this machine, as a command sees them. */
 export function machineSessions(env: Env): Sessions {
-  const touched = (session: string, repo: string | null) => {
-    const now = new Date().toISOString();
-    return touch(
+  const touched = (
+    session: string,
+    repo: string | null,
+    now = new Date().toISOString(),
+  ) =>
+    touch(
       env,
       ensureRecord(env, freshRecord(session, { env, repo, now })),
       now,
     );
-  };
   return {
     firstSeen: (session, repo) => touched(session, repo).firstSeen,
+    quietHere: async () => !maySend(await checkoutSays(env)),
     locked: async (session, fn) => {
       await withLock(env, session, fn, { waitMs: 5000 });
     },
     send: async (session, repo, windows) => {
       try {
         await sweep(env, session);
-        await sendSession(touched(session, repo), {
+        const now = new Date().toISOString();
+        const { record, says } = await findSession(
           env,
-          windows,
-          final: false,
-        });
+          touched(session, repo, now),
+          { now },
+        );
+        await sendSession(record, { env, windows, final: false }, { says });
       } catch (error) {
         notRecorded(error, env);
       }

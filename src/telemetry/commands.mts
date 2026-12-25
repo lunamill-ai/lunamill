@@ -17,9 +17,11 @@ import { send } from "./send.mts";
 import {
   apiHost,
   apiUrl,
+  checkoutSays,
   DASHBOARD,
   KEY_NAME,
   KEY_TOOL,
+  maySend,
   SIGNED_IN,
   spoolDir,
   telemetryKey,
@@ -32,6 +34,8 @@ type Env = Record<string, string | undefined>;
 
 export type Deps = {
   env: Env;
+  /** Where the command runs, whose checkout's config has its say. */
+  cwd: string;
   fetch: typeof fetch;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
@@ -43,6 +47,7 @@ export type Deps = {
 
 const defaults = (): Deps => ({
   env: process.env,
+  cwd: process.cwd(),
   fetch: globalThis.fetch,
   now: Date.now,
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -51,6 +56,17 @@ const defaults = (): Deps => ({
   load: loadTelemetry,
   open: openFromSettings,
 });
+
+/** Why the config of the checkout at `cwd` keeps telemetry off, as `status`
+ * prints it, or null when it does not. */
+async function configOff(d: Deps): Promise<string | null> {
+  const says = await checkoutSays(d.env, d.cwd);
+  if (maySend(says)) return null;
+  // The reason ends in a command to run, so no period follows it.
+  return says.state === "unreadable"
+    ? says.reason
+    : "telemetry is false in this repository's config.";
+}
 
 const eventCount = (n: number) => `${n} event${n === 1 ? "" : "s"}`;
 
@@ -142,7 +158,8 @@ export async function telemetry(argv: string[], d: Deps): Promise<number> {
   const spool = new Spool(spoolDir(d.env));
   switch (argv[0]) {
     case "status": {
-      const off = turnedOff(d.env);
+      const byEnv = turnedOff(d.env);
+      const off = byEnv ? `${byEnv}.` : await configOff(d);
       const key = telemetryKey(d.env);
       const state = spool.state();
       const loads =
@@ -154,7 +171,7 @@ export async function telemetry(argv: string[], d: Deps): Promise<number> {
           : true;
       d.out(
         off
-          ? `Off: ${off}.`
+          ? `Off: ${off}`
           : !key
             ? "Off: no key. Run lunamill login."
             : !loads
@@ -178,7 +195,7 @@ export async function telemetry(argv: string[], d: Deps): Promise<number> {
       return 0;
     case "flush": {
       const key = telemetryKey(d.env);
-      if (turnedOff(d.env) || !key) {
+      if (turnedOff(d.env) || !key || (await configOff(d))) {
         d.err("✗ Telemetry is off. lunamill telemetry status says why.");
         return 1;
       }

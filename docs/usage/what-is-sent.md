@@ -158,6 +158,9 @@ These names are sent:
 - Plugins from a marketplace your repository adds, under
   `extraKnownMarketplaces` in `.claude/settings.json`, a private one included.
 
+To send none of them, set
+[`telemetry.detail: stages`](../reference/config/telemetry.md#telemetrydetail).
+
 Anything else is sent as `personal`, with no name, such as a skill in your
 home folder.
 
