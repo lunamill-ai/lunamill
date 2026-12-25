@@ -35,6 +35,7 @@ import {
 import { costNote } from "./lib/usage.mts";
 import {
   AGENT_MARK,
+  OWNER_MARK,
   commentBody,
   entryFor,
   type Columns,
@@ -55,9 +56,6 @@ import type { Tickets } from "./tickets/types.mts";
 /** Marks a pull request a build in the cloud opened, whose answers start by
  * themselves. No session can write it: its text loses every hidden marker. */
 export const CLOUD_MARK = "<!-- factory: cloud-build -->";
-
-/** Marks one the session left for its owner to mark ready. */
-export const OWNER_MARK = "<!-- factory: owner-marks-ready -->";
 
 /** Records the ticket a build's pull request is for, which no session can
  * write either: the pull request's own links are the session's words. */

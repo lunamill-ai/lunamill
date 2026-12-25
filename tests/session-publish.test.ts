@@ -9,13 +9,16 @@ import type { CodeHost } from "../src/code-host/index.mts";
 import type { RunFile } from "../src/handoff/index.mts";
 import { COMMITS, commitsIn } from "../src/handoff/links.mts";
 import type { Asked } from "../src/handoff/requests.mts";
-import { AGENT_MARK, DEFAULT_COLUMNS } from "../src/lib/work-status.mts";
+import {
+  AGENT_MARK,
+  DEFAULT_COLUMNS,
+  OWNER_MARK,
+} from "../src/lib/work-status.mts";
 import {
   ANSWERS,
   CLOUD_MARK,
   nextAnswer,
   nextRepository,
-  OWNER_MARK,
   publish,
   reviewCost,
   ticketMark,
