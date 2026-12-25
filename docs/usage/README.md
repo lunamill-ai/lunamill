@@ -12,7 +12,8 @@ never sends your code, your prompts, or a ticket's text
 ```console
 $ lunamill login
 Open https://app.lunamill.ai/activate?code=WDJB-MJHT and confirm the code WDJB-MJHT.
-✓ Signed in as sam. This machine now sends build metrics to api.lunamill.ai.
+✓ Signed in as sam. This machine now sends its usage to api.lunamill.ai.
+Once a session ends, its usage shows on your dashboard: https://app.lunamill.ai
 ```
 
 Open the address, sign in with your

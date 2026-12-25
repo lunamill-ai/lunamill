@@ -17,9 +17,12 @@ export const KEY_NAME = "LUNAMILL_TELEMETRY_TOKEN";
 /** The credentials file's entry for keys, filed by the API's host. */
 export const KEY_TOOL = "telemetry";
 
+/** Where a person sees their usage. */
+export const DASHBOARD = "https://app.lunamill.ai";
+
 /** Where a person revokes a key, a machine's or that of builds in the
  * cloud. */
-export const MACHINES_PAGE = "https://app.lunamill.ai/machines";
+export const MACHINES_PAGE = `${DASHBOARD}/machines`;
 
 /** The API's address, without a trailing slash. */
 export function apiUrl(env: Env): string {
