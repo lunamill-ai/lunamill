@@ -43,7 +43,8 @@ are made. There is no preview before you sign in.
   [workspace](cloud-builds.md#whose-dashboard-it-shows-on) of the account that
   signed in, which is what that account sees on the dashboard.
 - **Only that account can open the workspace.** Nobody can be added to it yet.
-  The people who run lunamill.ai can reach what is stored there.
+  Lunamill runs lunamill.ai and can reach what is stored there. Its [privacy
+  page](https://www.lunamill.ai/privacy) says who else handles it.
 - **It is kept with no end date,** and there is no way to have it deleted yet.
 - **Signing in also sends this machine's last 30 days**
   ([Turn it on](README.md#turn-it-on)).
