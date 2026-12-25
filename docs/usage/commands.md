@@ -4,19 +4,20 @@ _Early access: app.lunamill.ai is invite-only for now._
 
 These are the commands for [usage reporting](README.md), with what each one
 prints. They aren't in `lunamill --help` yet. Some of their lines say
-"telemetry" or "build metrics", and both mean usage.
+"telemetry", which means usage.
 
 ## `lunamill login`
 
 Signs this machine in, and starts sending. [Turn it on](README.md#turn-it-on)
 shows it working. When it doesn't, it prints one of these:
 
-| Message                                                                 | What to do                                                                                |
-| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `✗ lunamill.ai is not open to this account yet.`                        | Nothing yet: app.lunamill.ai is invite-only, and there is no way to ask for an invitation |
-| `✗ The code expired before it was confirmed. Run lunamill login again.` | Run it again, and confirm the code within 15 minutes                                      |
-| `✗ https://api.lunamill.ai did not start a sign-in (REASON).`           | Try again later                                                                           |
-| `✗ https://api.lunamill.ai refused the sign-in (REASON).`               | Run it again for a new code                                                               |
+| Message                                                                                            | What to do                                                                                                         |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `✗ lunamill.ai is not open to this account yet.`                                                   | Nothing yet: app.lunamill.ai is invite-only, and there is no way to ask for an invitation                          |
+| `✗ Could not reach https://api.lunamill.ai. Check your connection, then run lunamill login again.` | Check your network connection and run it again. If your connection works, lunamill.ai may be down: try again later |
+| `✗ The code expired before it was confirmed. Run lunamill login again.`                            | Run it again, and confirm the code within 15 minutes                                                               |
+| `✗ https://api.lunamill.ai did not start a sign-in (REASON).`                                      | Try again later                                                                                                    |
+| `✗ https://api.lunamill.ai refused the sign-in (REASON).`                                          | Run it again for a new code                                                                                        |
 
 ## `lunamill logout`
 

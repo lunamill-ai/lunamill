@@ -1568,9 +1568,11 @@ describe("lunamill login and logout", () => {
       "http://api.test/v1/device/token",
       "http://api.test/v1/device/token",
     ]);
-    expect(out[0]).toBe(
+    expect(out).toEqual([
       "Open https://app.test/activate and confirm the code ABCD-EFGH.",
-    );
+      "✓ Signed in as davidbyoung. This machine now sends its usage to api.test.",
+      "Once a session ends, its usage shows on your dashboard: https://app.lunamill.ai",
+    ]);
     const file = readFileSync(
       join(dir, "config/lunamill/credentials.yaml"),
       "utf8",
@@ -1595,6 +1597,45 @@ describe("lunamill login and logout", () => {
     expect(recording(env)).toBe(false);
   });
 
+  const started = () =>
+    json(200, {
+      device_code: "dev",
+      user_code: "ABCD-EFGH",
+      verification_uri: "https://app.test/activate",
+    });
+  const opened =
+    "Open https://app.test/activate and confirm the code ABCD-EFGH.";
+  const offline = () => new TypeError("fetch failed");
+  const timedOut = () =>
+    new DOMException(
+      "The operation was aborted due to timeout",
+      "TimeoutError",
+    );
+
+  it.each([
+    ["the request for a code fails", () => [offline()], []],
+    ["the request for a code times out", () => [timedOut()], []],
+    ["a request fails while it waits", () => [started(), offline()], [opened]],
+    [
+      "a request times out while it waits",
+      () => [started(), timedOut()],
+      [opened],
+    ],
+  ])(
+    "says lunamill.ai can't be reached, and stops, when %s",
+    async (_, answers, printed) => {
+      const { out, err, deps } = io();
+      const { f, calls } = fakeFetch(...answers());
+      expect(await run("login", [], { ...deps, fetch: f })).toBe(1);
+      expect(out).toEqual(printed);
+      expect(err).toEqual([
+        "✗ Could not reach http://api.test. Check your connection, then run lunamill login again.",
+      ]);
+      expect(calls).toHaveLength(answers().length);
+      expect(recording(env)).toBe(false);
+    },
+  );
+
   it("revokes and forgets the key on logout", async () => {
     const { out, deps } = io();
     const login = fakeFetch(
@@ -1602,6 +1643,9 @@ describe("lunamill login and logout", () => {
       json(200, { key: "lmk_new" }),
     );
     await run("login", [], { ...deps, fetch: login.f });
+    expect(out[1]).toBe(
+      "✓ Signed in. This machine now sends its usage to api.test.",
+    );
     const { f, calls } = fakeFetch(json(200, {}));
     expect(await run("logout", [], { ...deps, fetch: f })).toBe(0);
     expect(calls[0]!.url).toBe("http://api.test/v1/keys/revoke");
@@ -1620,10 +1664,51 @@ describe("lunamill login and logout", () => {
     expect(await run("telemetry", ["status"], deps)).toBe(0);
     expect(out.slice(0, 2)).toEqual([
       "Off: no key. Run lunamill login.",
-      "Waiting to send: 1 events.",
+      "Waiting to send: 1 event.",
     ]);
     expect(await run("telemetry", ["show"], deps)).toBe(0);
     expect(JSON.parse(out.at(-1)!)).toEqual(event());
+  });
+});
+
+describe("how many events a line counts", () => {
+  const on = () => ({ ...env, LUNAMILL_TELEMETRY_TOKEN: "lmk_secret_1" });
+  const wait = (count: number) => {
+    const spool = new Spool(join(dir, "spool"));
+    for (let i = 0; i < count; i++)
+      spool.add(
+        event({
+          id: `0b6f3d2e-1c4a-4b5e-9f00-${String(i).padStart(12, "0")}`,
+        }),
+        1,
+      );
+  };
+  const printed = async (command: string) => {
+    const out: string[] = [];
+    await run("telemetry", [command], {
+      env: on(),
+      fetch: fakeFetch().f,
+      now: () => 0,
+      out: (l: string) => out.push(l),
+    });
+    return out;
+  };
+
+  it.each([
+    [0, "Waiting to send: 0 events."],
+    [1, "Waiting to send: 1 event."],
+    [14, "Waiting to send: 14 events."],
+  ])("status, with %i waiting", async (count, line) => {
+    wait(count);
+    expect(await printed("status")).toContain(line);
+  });
+
+  it.each([
+    [1, "Sent 1 event."],
+    [14, "Sent 14 events."],
+  ])("flush, sending %i", async (count, line) => {
+    wait(count);
+    expect(await printed("flush")).toEqual([line]);
   });
 });
 

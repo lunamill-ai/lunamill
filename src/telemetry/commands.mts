@@ -11,12 +11,13 @@ import { hostname } from "node:os";
 import * as say from "../lib/output.mts";
 import { removeCredential, writeCredential } from "../lib/credentials.mts";
 import { installedVersion } from "../lib/docs-page.mts";
-import { post, requestKey } from "./device.mts";
+import { post, requestKey, type KeyOutcome } from "./device.mts";
 import { loadTelemetry } from "./emit.mts";
 import { send } from "./send.mts";
 import {
   apiHost,
   apiUrl,
+  DASHBOARD,
   KEY_NAME,
   KEY_TOOL,
   spoolDir,
@@ -50,10 +51,20 @@ const defaults = (): Deps => ({
   open: openFromSettings,
 });
 
+const eventCount = (n: number) => `${n} event${n === 1 ? "" : "s"}`;
+
 export async function login(d: Deps): Promise<number> {
-  const got = await requestKey(d, hostname(), (s) =>
-    d.out(`Open ${s.address} and confirm the code ${s.code}.`),
-  );
+  let got: KeyOutcome;
+  try {
+    got = await requestKey(d, hostname(), (s) =>
+      d.out(`Open ${s.address} and confirm the code ${s.code}.`),
+    );
+  } catch {
+    d.err(
+      `✗ Could not reach ${apiUrl(d.env)}. Check your connection, then run lunamill login again.`,
+    );
+    return 1;
+  }
   switch (got.state) {
     case "key":
       writeCredential({
@@ -63,7 +74,10 @@ export async function login(d: Deps): Promise<number> {
         env: d.env,
       });
       d.out(
-        `✓ Signed in${got.login ? ` as ${got.login}` : ""}. This machine now sends build metrics to ${apiHost(d.env)}.`,
+        `✓ Signed in${got.login ? ` as ${got.login}` : ""}. This machine now sends its usage to ${apiHost(d.env)}.`,
+      );
+      d.out(
+        `Once a session ends, its usage shows on your dashboard: ${DASHBOARD}`,
       );
       return 0;
     case "refused":
@@ -132,7 +146,7 @@ export async function telemetry(argv: string[], d: Deps): Promise<number> {
       if (!off && key && loads)
         for (const type of Object.keys(state.refused).sort())
           d.out(`Refused: ${state.refused[type]}.`);
-      d.out(`Waiting to send: ${spool.list().length} events.`);
+      d.out(`Waiting to send: ${eventCount(spool.list().length)}.`);
       if (state.lastSent) d.out(`Last sent: ${state.lastSent}.`);
       if (state.lastError) d.out(`Last error: ${state.lastError}.`);
       if (state.next > d.now())
@@ -167,7 +181,7 @@ export async function telemetry(argv: string[], d: Deps): Promise<number> {
       }
       d.out(
         sent.state === "sent"
-          ? `Sent ${sent.events} events.`
+          ? `Sent ${eventCount(sent.events)}.`
           : "Nothing to send.",
       );
       return 0;
