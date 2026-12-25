@@ -17,19 +17,35 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TelemetryEvent } from "@lunamill-ai/telemetry";
 import { writeCredential } from "../src/lib/credentials.mts";
 import { main, recordOf, type Deps } from "../src/session-end.mts";
+import { record as recordEvent } from "../src/telemetry/record.mts";
+import { repositorySays } from "../src/telemetry/settings.mts";
 import {
   freshRecord,
   machineSessions,
   readingOf,
   runsReading,
   type Sessions,
+  type Window,
 } from "../src/telemetry/session-send.mts";
+import { Spool } from "../src/telemetry/spool.mts";
 import {
   readRecord,
   recordsDir,
   writeRecord,
   type SessionRecord,
 } from "../src/telemetry/sessions.mts";
+import {
+  loseLock,
+  repositoryAt,
+  setTelemetry,
+  worktreeOf,
+} from "./telemetry-repository";
+
+// Passes through, so a test can count the configs a sweep reads.
+vi.mock("../src/telemetry/settings.mts", async (original) => {
+  const real = await original<typeof import("../src/telemetry/settings.mts")>();
+  return { ...real, repositorySays: vi.fn(real.repositorySays) };
+});
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -397,7 +413,11 @@ describe("lunamill session-end", () => {
     expect(
       await recordOf({ ...deps(), env: { ...env, LUNAMILL_TELEMETRY: "0" } }),
     ).toEqual(
-      expect.objectContaining({ firstSeen: "2026-11-29T09:00:00.000Z" }),
+      expect.objectContaining({
+        record: expect.objectContaining({
+          firstSeen: "2026-11-29T09:00:00.000Z",
+        }),
+      }),
     );
     expect(
       await recordOf({
@@ -405,7 +425,11 @@ describe("lunamill session-end", () => {
         env: { ...env, LUNAMILL_TELEMETRY: "0" },
       }),
     ).toEqual(
-      expect.objectContaining({ firstSeen: "2026-11-29T13:00:00.000Z" }),
+      expect.objectContaining({
+        record: expect.objectContaining({
+          firstSeen: "2026-11-29T13:00:00.000Z",
+        }),
+      }),
     );
     expect(readRecord(env, "s2")).not.toBeNull();
   });
@@ -748,6 +772,7 @@ describe("what a session sends from", () => {
 
   it.each([
     ["marked paused", { paused: true as const }],
+    ["marked off", { off: true as const }],
     ["with no keyedFrom", { keyedFrom: undefined }],
     [
       "last written before the moment it sends from",
@@ -789,6 +814,489 @@ describe("what a session sends from", () => {
       expect(sent).toEqual([]);
     },
   );
+
+  describe("by the config of the session's repository", () => {
+    const ON = "telemetry: true\n";
+    const OFF = "telemetry: false\n";
+    const STAGES = "telemetry:\n  detail: stages\n";
+    const a = (telemetry: string) => repositoryAt(join(dir, "a"), telemetry);
+    const b = (telemetry: string) => repositoryAt(join(dir, "b"), telemetry);
+
+    /** Runs a command's part in a checkout, at this minute. */
+    async function within(cwd: string, minute: number, fn: () => unknown) {
+      const here = process.cwd();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(at(minute)));
+      process.chdir(cwd);
+      try {
+        await fn();
+      } finally {
+        process.chdir(here);
+        vi.useRealTimers();
+      }
+    }
+    /** What a command that closes a window sends for its session. */
+    const send = (e: Deps["env"] = env, windows: Window[] = []) =>
+      machineSessions(e).send("s1", "acme/app", windows);
+    const claimed = {
+      type: "ticket.status",
+      data: { to: "claimed" },
+    } as const;
+    const window = (over: Partial<Window> = {}): Window => ({
+      start: at(0),
+      end: at(30),
+      ticket: "12",
+      pr: null,
+      stage: "build",
+      ...over,
+    });
+
+    /** A transcript with a skill's run at each of these minutes, and an
+     * agent's own with a request a minute after each. */
+    function runs(session: string, minutes: number[], ago = 0) {
+      transcript(session, at(0), ago);
+      const { mtime } = statSync(transcriptOf(session));
+      const subagents = join(dir, "claude/projects/p", session, "subagents");
+      mkdirSync(subagents, { recursive: true });
+      const last = {
+        type: "user",
+        timestamp: at(Math.max(...minutes) + 2),
+      };
+      for (const [path, lines] of [
+        [
+          transcriptOf(session),
+          minutes.flatMap((m) => skillCall(`toolu_${m}`, at(m))),
+        ],
+        [
+          join(subagents, "agent-x.jsonl"),
+          minutes.map((m) => reply(`req_${session}_${m}`, at(m + 1))),
+        ],
+      ] as const) {
+        writeFileSync(
+          path,
+          [...lines, last].map((l) => JSON.stringify(l)).join("\n"),
+        );
+        utimesSync(path, mtime, mtime);
+      }
+    }
+    const started = (sent: TelemetryEvent[], session: string) =>
+      ofSession(sent, session, "run.started").map((e) => e.at);
+    const named = (sent: TelemetryEvent[], session: string) =>
+      ofSession(sent, session, "session.request")
+        .filter((e) => (e.data as { agent: string | null }).agent !== null)
+        .map((e) => e.at);
+
+    it("sweeps no session of a repository that is off, from a command in another, and marks each", async () => {
+      const off = b(OFF);
+      for (const session of ["b1", "b2", "b3"]) {
+        requests(session, [1], 2 * HOUR);
+        record(session, { root: off, repo: "acme/api" });
+      }
+      requests("s1", [1]);
+      record("s1", { root: a(ON) });
+      const { f, sent } = app();
+      const read = reads();
+      vi.mocked(repositorySays).mockClear();
+
+      await end("s1", env, { fetch: f, read });
+
+      expect(sessionsRead(read)).toEqual(new Set([transcriptOf("s1")]));
+      expect(new Set(sent.map((e) => e.session))).toEqual(new Set(["s1"]));
+      for (const session of ["b1", "b2", "b3"])
+        expect(readRecord(env, session)).toMatchObject({ off: true });
+      expect(
+        vi.mocked(repositorySays).mock.calls.filter(([, at]) => at === off),
+      ).toHaveLength(1);
+    });
+
+    it("neither reads nor sends its own session where telemetry is off, and still sweeps another repository's", async () => {
+      requests("s1", [1]);
+      record("s1", { root: a(OFF) });
+      requests("quiet", [1], 2 * HOUR);
+      record("quiet", { root: b(ON) });
+      const { f, sent } = app();
+      const read = reads();
+
+      await end("s1", env, { fetch: f, read });
+
+      expect(sessionsRead(read)).toEqual(new Set([transcriptOf("quiet")]));
+      expect(new Set(sent.map((e) => e.session))).toEqual(new Set(["quiet"]));
+      expect(readRecord(env, "s1")).toMatchObject({ off: true });
+    });
+
+    it.each([
+      [
+        "lunamill session-end",
+        async (f: typeof fetch) => {
+          clock("s1", { issue: "12", start: at(0) });
+          await start("s1", env, 10);
+          await end("s1", env, { fetch: f });
+        },
+        at(21),
+      ],
+      [
+        "a command's send",
+        async (f: typeof fetch) => {
+          vi.stubGlobal("fetch", f);
+          await within(join(dir, "a"), 10, () => send(env, [window()]));
+        },
+        at(30),
+      ],
+    ])(
+      "sends, by %s, only what a session did since its repository was found on again",
+      async (_, command, last) => {
+        requests("s1", [1, 20]);
+        const before = record("s1", { root: a(OFF) });
+        await start("s1", env, 0);
+        setTelemetry(join(dir, "a"), ON);
+        const { f, sent } = app();
+
+        await command(f);
+
+        expect(requestsSent(sent, "s1")).toEqual([at(20)]);
+        expect(ofSession(sent, "s1", "session.work")).toEqual([
+          expect.objectContaining({ at: last, data: { start: at(10) } }),
+        ]);
+        const after = readRecord(env, "s1")!;
+        expect(after).toMatchObject({
+          firstSeen: before.firstSeen,
+          sendsFrom: at(10),
+        });
+        expect(after.off).toBeUndefined();
+      },
+    );
+
+    it("leaves a marked session alone in a sweep once its repository is on again, reading neither its config nor its transcript", async () => {
+      requests("quiet", [1], 2 * HOUR);
+      const marked = record("quiet", { root: b(ON), off: true });
+      requests("s1", [1]);
+      record("s1", { root: a(ON) });
+      const read = reads();
+      vi.mocked(repositorySays).mockClear();
+
+      await end("s1", env, { read });
+
+      expect(sessionsRead(read)).toEqual(new Set([transcriptOf("s1")]));
+      expect(
+        vi
+          .mocked(repositorySays)
+          .mock.calls.filter(([, at]) => at === marked.root),
+      ).toEqual([]);
+      expect(readRecord(env, "quiet")).toEqual(marked);
+    });
+
+    it("marks and unmarks a session on a machine with no key, changing nothing else", async () => {
+      requests("s1", [1]);
+      const before = record("s1", { root: a(OFF), keyedFrom: undefined });
+
+      await start("s1", noKey(), 10);
+      expect(readRecord(env, "s1")).toEqual({ ...before, off: true });
+
+      setTelemetry(join(dir, "a"), ON);
+      await start("s1", noKey(), 20);
+      expect(readRecord(env, "s1")).toEqual({ ...before, sendsFrom: at(20) });
+    });
+
+    it("passes over a session whose config can't be read, and sends it whole once it can", async () => {
+      requests("s1", [1, 20]);
+      requests("quiet", [2], 2 * HOUR);
+      const root = a(ON);
+      const own = record("s1", { root });
+      const quiet = record("quiet", { root });
+      loseLock(root);
+      const held = { issue: "12", start: at(0) };
+      clock("s1", held);
+      const passed = app();
+      const read = reads();
+
+      await end("s1", env, { fetch: passed.f, read });
+
+      expect(read).not.toHaveBeenCalled();
+      expect(passed.sent).toEqual([]);
+      expect(readRecord(env, "s1")).toEqual(own);
+      expect(readRecord(env, "quiet")).toEqual(quiet);
+      expect(readClock("s1")).toEqual(held);
+
+      setTelemetry(root, ON);
+      const { f, sent } = app();
+      await end("s1", env, { fetch: f });
+
+      expect(requestsSent(sent, "s1")).toEqual([at(1), at(20)]);
+      expect(requestsSent(sent, "quiet")).toEqual([at(2)]);
+    });
+
+    it("passes over the session of a command whose config can't be read, and marks nothing", async () => {
+      // A transcript that can't be read is noted as not recorded.
+      mkdirSync(transcriptOf("s1"), { recursive: true });
+      const root = a(ON);
+      record("s1", { root });
+      loseLock(root);
+      const { f, sent } = app();
+      vi.stubGlobal("fetch", f);
+
+      await within(root, 30, () => send(env, [window()]));
+      expect(sent).toEqual([]);
+      expect(new Spool(join(dir, "spool")).state().notRecorded).toBeNull();
+      expect(readRecord(env, "s1")).not.toHaveProperty("off");
+
+      rmSync(transcriptOf("s1"), { recursive: true });
+      requests("s1", [1]);
+      setTelemetry(root, ON);
+      await within(root, 40, () => send());
+      expect(requestsSent(sent, "s1")).toEqual([at(1)]);
+    });
+
+    it("names no skill of a session found with detail: stages, from a later sweep too", async () => {
+      runs("s1", [1]);
+      runs("quiet", [2], 2 * HOUR);
+      const root = a(STAGES);
+      record("s1", { root });
+      record("quiet", { root });
+      const { f, sent } = app();
+
+      await start("quiet", env, 0);
+      setTelemetry(root, ON);
+      await end("s1", env, { fetch: f });
+
+      expect(started(sent, "s1")).toContain(at(1));
+      expect(named(sent, "s1")).toEqual([at(2)]);
+      expect(requestsSent(sent, "quiet")).toEqual([at(2), at(3)]);
+      expect(started(sent, "quiet")).toEqual([]);
+      expect(named(sent, "quiet")).toEqual([]);
+      expect(readRecord(env, "quiet")).toMatchObject({ stages: true });
+    });
+
+    it("names only what started since a session was found with detail: skills again", async () => {
+      runs("s1", [1, 20]);
+      const root = a(STAGES);
+      record("s1", { root });
+      await start("s1", env, 0);
+      setTelemetry(root, ON);
+      await start("s1", env, 10);
+      const { f, sent } = app();
+
+      await end("s1", env, { fetch: f });
+
+      expect(requestsSent(sent, "s1").sort()).toEqual([
+        at(1),
+        at(2),
+        at(20),
+        at(21),
+      ]);
+      expect(started(sent, "s1")).toEqual([at(20)]);
+      expect(named(sent, "s1")).toEqual([at(21)]);
+    });
+
+    it("counts a session with detail: stages as sent, so the next sweep reads none of it", async () => {
+      runs("quiet", [1], 2 * HOUR);
+      const root = a(STAGES);
+      record("quiet", { root });
+      requests("s1", [1]);
+      record("s1", { root });
+      await end("s1", env);
+      expect(readRecord(env, "quiet")).toHaveProperty("sweptAt");
+      const read = reads();
+
+      await end("s1", env, { read });
+
+      expect(sessionsRead(read)).toEqual(new Set([transcriptOf("s1")]));
+    });
+
+    it("sends a session whose checkout is gone", async () => {
+      requests("quiet", [1], 2 * HOUR);
+      record("quiet", { root: join(dir, "gone") });
+      requests("s1", [1]);
+      record("s1");
+      const { f, sent } = app();
+
+      await end("s1", env, { fetch: f });
+
+      expect(requestsSent(sent, "quiet")).toEqual([at(1)]);
+    });
+
+    it("sends a session by its own repository's config, from a command in one that is off", async () => {
+      runs("s1", [1, 3]);
+      const root = a(ON);
+      record("s1", { root });
+      const { f, sent } = app();
+      vi.stubGlobal("fetch", f);
+
+      await within(b(OFF), 30, async () => {
+        await recordEvent(claimed, env);
+        await send(env, [window({ quiet: true })]);
+      });
+
+      expect(new Set(sent.map((e) => e.type))).toEqual(
+        new Set([
+          "session.request",
+          "session.working",
+          "run.started",
+          "run.ended",
+        ]),
+      );
+      expect(new Set(sent.map((e) => e.repo))).toEqual(new Set(["acme/app"]));
+      expect(readRecord(env, "s1")).not.toHaveProperty("off");
+    });
+
+    it.each([
+      ["", () => ({})],
+      [
+        ", whatever LUNAMILL_LOCK names",
+        () => ({ LUNAMILL_LOCK: join(dir, "b/.lunamill/config.lock") }),
+      ],
+      [
+        ", whatever LUNAMILL_CONFIG names",
+        () => ({ LUNAMILL_CONFIG: join(dir, "b/.lunamill/config.yaml") }),
+      ],
+    ])(
+      "sends nothing of a session whose repository is off, from a command in one that is on%s",
+      async (_, over) => {
+        const on = b(ON);
+        const e = { ...env, ...over() };
+        // A transcript that can't be read is noted as not recorded.
+        mkdirSync(transcriptOf("s1"), { recursive: true });
+        record("s1", { root: a(OFF) });
+        const { f, sent } = app();
+        vi.stubGlobal("fetch", f);
+
+        await within(on, 30, async () => {
+          await recordEvent(claimed, e);
+          await send(e, [window()]);
+        });
+
+        expect(sent.map((s) => s.type)).toEqual(["ticket.status"]);
+        expect(readRecord(env, "s1")).toMatchObject({ off: true });
+        expect(new Spool(join(dir, "spool")).state().notRecorded).toBeNull();
+      },
+    );
+
+    it("goes by the lock LUNAMILL_LOCK names, from a command in its own checkout", async () => {
+      const root = a(ON);
+      requests("s1", [1]);
+      record("s1", { root });
+
+      await within(root, 30, () =>
+        send({ ...env, LUNAMILL_LOCK: join(b(OFF), ".lunamill/config.lock") }),
+      );
+
+      expect(readRecord(env, "s1")).toMatchObject({ off: true });
+    });
+
+    it("sweeps another repository's session from a command in one that is off", async () => {
+      requests("s1", [1]);
+      record("s1", { root: a(OFF) });
+      requests("quiet", [1]);
+      utimesSync(
+        transcriptOf("quiet"),
+        new Date("2026-11-29T10:00:00.000Z"),
+        new Date("2026-11-29T10:00:00.000Z"),
+      );
+      const seen = "2026-11-29T09:00:00.000Z";
+      record("quiet", { root: b(ON), firstSeen: seen, keyedFrom: seen });
+      const { f, sent } = app();
+      vi.stubGlobal("fetch", f);
+
+      await within(join(dir, "a"), 30, () => send());
+
+      expect(new Set(sent.map((e) => e.session))).toEqual(new Set(["quiet"]));
+    });
+
+    it("is found by a command's send on a machine with no key, and not by the start of its clock", async () => {
+      requests("s1", [1]);
+      const root = a(OFF);
+      record("s1", { root });
+
+      await within(root, 30, () =>
+        machineSessions(noKey()).firstSeen("s1", "acme/app"),
+      );
+      expect(readRecord(env, "s1")).not.toHaveProperty("off");
+
+      await within(root, 30, () => send(noKey()));
+      expect(readRecord(env, "s1")).toMatchObject({ off: true });
+    });
+
+    it.each([
+      ["is on", () => a(ON), false],
+      ["is off", () => a(OFF), true],
+      [
+        "can't be read",
+        () => {
+          loseLock(a(ON));
+          return join(dir, "a");
+        },
+        true,
+      ],
+    ])(
+      "keeps back the windows of a checkout whose telemetry %s: %s",
+      async (_, root, quiet) => {
+        await within(root(), 30, async () =>
+          expect(await machineSessions(env).quietHere()).toBe(quiet),
+        );
+      },
+    );
+
+    it("goes by the config of the worktree its hook runs in", async () => {
+      const root = a(ON);
+      const tree = worktreeOf(root, join(dir, "tree"));
+      setTelemetry(tree, OFF);
+      record("s1", { root });
+
+      await recordOf({ ...hook("s1", env, 10), cwd: tree });
+
+      expect(readRecord(env, "s1")).toMatchObject({ off: true });
+    });
+
+    it("goes by the config of the worktree its command runs in", async () => {
+      const root = a(ON);
+      const tree = worktreeOf(root, join(dir, "tree"));
+      setTelemetry(tree, OFF);
+      requests("s1", [1]);
+      record("s1", { root });
+      const { f, sent } = app();
+      vi.stubGlobal("fetch", f);
+
+      await within(tree, 30, () => send());
+
+      expect(sent).toEqual([]);
+      expect(readRecord(env, "s1")).toMatchObject({ off: true });
+    });
+
+    it.each([
+      [
+        "a session's end",
+        "s1",
+        async (f: typeof fetch) => end("s1", env, { fetch: f }),
+      ],
+      [
+        "another session's sweep",
+        "quiet",
+        async (f: typeof fetch) => {
+          requests("s1", [1]);
+          record("s1");
+          await end("s1", env, { fetch: f });
+        },
+      ],
+    ])(
+      "sends no window of a pull request whose repository was off as the clock took it, by %s",
+      async (_, session, command) => {
+        const root = a(ON);
+        const held = { issue: "12", pr: 58, prRepo: "acme/api", start: at(0) };
+        const closing = async (over: object) => {
+          requests(session, [1, 20], session === "quiet" ? 2 * HOUR : 0);
+          record(session, { root });
+          clock(session, { ...held, ...over });
+          const { f, sent } = app();
+          await command(f);
+          expect(readClock(session)).toMatchObject({ start: at(21) });
+          return ofSession(sent, session, "session.work");
+        };
+
+        expect(await closing({})).toHaveLength(1);
+        expect(await closing({ prQuiet: true })).toEqual([]);
+        expect(readRecord(env, session)).toHaveProperty("sweptAt");
+      },
+    );
+  });
 });
 
 describe("the sweep after runs are read differently", () => {

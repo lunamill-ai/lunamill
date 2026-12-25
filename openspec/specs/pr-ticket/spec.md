@@ -95,3 +95,12 @@ Lunamill SHALL behave as this line says: Every event that names a pull request, 
 
 - **WHEN** a command sends an event that names a pull request, other than `pr.ticket`
 - **THEN** Every event that names a pull request, other than `pr.ticket`, names no ticket, the `session.work` of `lunamill pr cost` included.
+
+### Requirement: Stating where the repository's telemetry is off
+
+Lunamill SHALL behave as the scenario below says, in the Spec line's own words.
+
+#### Scenario: Stating where the repository's telemetry is off
+
+- **WHEN** `lunamill pr ticket` runs in a checkout whose telemetry is off or whose config can't be read
+- **THEN** it sends nothing, prints `✗ Telemetry is off. lunamill telemetry status says why.`, and exits 1.

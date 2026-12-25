@@ -2466,11 +2466,13 @@ export async function main(argv: string[], deps: InitDeps): Promise<number> {
 
   // The usage of builds in the cloud, offered on a personal account only
   // where this machine sends its own: an organization's is init --org's.
+  // With telemetry off in the config, the key would have nothing to send.
   const wantsUsage =
     !isOrganization &&
     (parts.has("review") || parts.has("cloud")) &&
     telemetryOn(env) &&
-    !isSet(USAGE_SECRET)
+    !isSet(USAGE_SECRET) &&
+    (await standing())?.telemetry.enabled !== false
       ? await d.ask.confirm(USAGE_QUESTION, true)
       : false;
 

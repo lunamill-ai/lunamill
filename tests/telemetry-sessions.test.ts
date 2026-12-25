@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { writeCredential } from "../src/lib/credentials.mts";
 import {
+  ensureRecord,
+  found,
   readRecord,
   recordsDir,
   sendingFrom,
@@ -152,6 +154,7 @@ describe("the moment a session sends from", () => {
     ["with a moment", { sendsFrom: RESUMED }, RESUMED],
     ["with a moment", { firstSeen: NOW, sendsFrom: RESUMED }, NOW],
     ["with a moment", { paused: true }, null],
+    ["with a moment", { off: true }, null],
     ["with a moment that is no time", {}, null],
     ["with a moment that is no time", { keyedFrom: KEYED }, KEYED],
     ["variable", {}, null],
@@ -199,11 +202,81 @@ describe("the moment a session sends from", () => {
     expect(readRecord(env, "s1")).toEqual(record({ ...before, paused: true }));
   });
 
-  it.each(["sendsFrom", "keyedFrom"])(
+  it.each(["sendsFrom", "keyedFrom", "namesFrom"])(
     "reads no record whose %s is not a time",
     (field) => {
       writeRecord(env, record({ [field]: "soon" }));
       expect(readRecord(env, "s1")).toBeNull();
     },
   );
+
+  const ON = { state: "on", detail: "skills" } as const;
+  const OFF = { state: "off" } as const;
+  const STAGES = { state: "on", detail: "stages" } as const;
+  const NONE = { state: "none" } as const;
+  const LOST = { state: "unreadable", reason: "no lock" } as const;
+
+  it.each([
+    ["off", OFF, {}, { off: true }],
+    ["off", OFF, { stages: true }, { stages: true, off: true }],
+    ["on", ON, {}, {}],
+    ["on", ON, { off: true }, { sendsFrom: NOW }],
+    ["on", ON, { stages: true }, { namesFrom: NOW }],
+    ["with detail: stages", STAGES, {}, { stages: true }],
+    [
+      "with detail: stages",
+      STAGES,
+      { off: true },
+      { stages: true, sendsFrom: NOW },
+    ],
+    ["not set up", NONE, { off: true }, { sendsFrom: NOW }],
+    ["not set up", NONE, { stages: true }, { namesFrom: NOW }],
+    ["unreadable", LOST, {}, {}],
+    ["unreadable", LOST, { off: true }, { off: true }],
+    ["unreadable", LOST, { stages: true }, { stages: true }],
+  ] as const)(
+    "a session's own command that finds telemetry %s (%o) turns %o into %o",
+    (_, says, before, after) => {
+      writeRecord(env, record(before));
+
+      expect(
+        found(env, record(before), says, { now: NOW, lifts: true }),
+      ).toEqual(record(after));
+      expect(readRecord(env, "s1")).toEqual(record(after));
+    },
+  );
+
+  it.each([
+    [OFF, {}, { off: true }],
+    [STAGES, {}, { stages: true }],
+    [ON, { off: true }, { off: true }],
+    [ON, { stages: true }, { stages: true }],
+  ] as const)(
+    "another session's sweep that finds %o turns %o into %o, taking no mark off",
+    (says, before, after) => {
+      writeRecord(env, record(before));
+
+      found(env, record(before), says, { now: NOW, lifts: false });
+
+      expect(readRecord(env, "s1")).toEqual(record(after));
+    },
+  );
+
+  it("keeps what another send wrote in the record while the config was read", () => {
+    writeRecord(env, record({ taken: ["a"] }));
+
+    found(env, record(), OFF, { now: NOW, lifts: true });
+
+    expect(readRecord(env, "s1")).toEqual(record({ taken: ["a"], off: true }));
+  });
+
+  it("takes a missing repository's name from a command in its own checkout alone", () => {
+    writeRecord(env, record({ repo: null }));
+
+    ensureRecord(env, record({ root: join(dir, "other"), repo: "acme/api" }));
+    expect(readRecord(env, "s1")).toEqual(record({ repo: null }));
+
+    ensureRecord(env, record());
+    expect(readRecord(env, "s1")).toEqual(record());
+  });
 });

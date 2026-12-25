@@ -50,7 +50,9 @@ import * as telemetryIds from "@lunamill-ai/telemetry";
 import { backoff, send } from "../src/telemetry/send.mts";
 import { apiHost, turnedOff } from "../src/telemetry/settings.mts";
 import { Spool } from "../src/telemetry/spool.mts";
+import { repositoryAt } from "./telemetry-repository";
 
+const HERE = process.cwd();
 let dir: string;
 let env: Record<string, string | undefined>;
 
@@ -63,8 +65,13 @@ beforeEach(() => {
   };
   // The test runner turns telemetry off for every other test.
   vi.stubEnv("LUNAMILL_TELEMETRY", "");
+  // So that no event waits on what this repository's own config says.
+  process.chdir(dir);
 });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(() => {
+  process.chdir(HERE);
+  rmSync(dir, { recursive: true, force: true });
+});
 
 const event = (over: Partial<TelemetryEvent> = {}): TelemetryEvent => ({
   id: "0b6f3d2e-1c4a-4b5e-9f00-123456789abc",
@@ -2130,6 +2137,7 @@ describe("an event that is not recorded", () => {
   });
 
   it("says so in status when a transcript cannot be read", async () => {
+    repositoryAt(dir);
     const config = join(dir, "claude");
     fs.mkdirSync(join(config, "projects", "p", "s1.jsonl"), {
       recursive: true,

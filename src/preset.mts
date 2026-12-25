@@ -459,7 +459,10 @@ const TYPED: Record<string, string> = {
 };
 /** A block whose one-line form is the value of one of its keys, as
  * `pr-review: true` is `enabled: true`. */
-const SHORT: Record<string, string> = { "pr-review": "enabled" };
+const SHORT: Record<string, string> = {
+  "pr-review": "enabled",
+  telemetry: "enabled",
+};
 const LISTS = new Set(PLUGIN_LISTS);
 /** The lists whose items are combined by their `name`, as plugins are by
  * theirs. */

@@ -79,7 +79,7 @@ in these docs.
 | [`rules`](reference/config/rules.md#rules) in the config, `lunamill config explain`, and the `lunamill-trace` skill                                                             | Working                                             |
 | Config version 2: commands, a spec check, and plugins grouped by phase                                                                                                          | Working                                             |
 | Usage reporting to lunamill.ai, in early access                                                                                                                                 | Working                                             |
-| A repository's setting that turns usage reporting off                                                                                                                           | Planned: #153                                       |
+| A repository's setting that turns usage reporting off                                                                                                                           | Working                                             |
 | `lunamill gate`, `test-one`, `end-to-end`, and `specs check`, which run the config's commands                                                                                   | Working                                             |
 | The default branch read from Git and the code host, never assumed, and `lunamill default-branch`                                                                                | Working                                             |
 | A refiner, a prover, test reviewers, and conflict resolvers of your own, and `lunamill-e2e-reviewer`                                                                            | Working                                             |
@@ -153,9 +153,9 @@ built or planned.
   tests/                       the tool's tests and their fixtures
 ```
 
-**Telemetry** is in early access: `login`, `logout`, and `telemetry` carry
-`hidden: true` in `src/commands-list.mts`, so `--help` doesn't show them, and
-the docs do, under `docs/usage/`. With no key nothing is sent. Each session
+**Telemetry** is in early access: `lunamill login`, `lunamill logout`, and
+`lunamill telemetry` carry `hidden: true` in `src/commands-list.mts`, so
+`--help` doesn't show them, and the docs do, under `docs/usage/`. With no key nothing is sent. Each session
 is still recorded on the machine, and a record alone never gets a session
 sent. lunamill.ai keeps a copy of `packages/telemetry`, made by its
 `scripts/sync-telemetry.sh`, so a change to the schema is copied there too.

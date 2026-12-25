@@ -416,8 +416,13 @@ export async function checks(d: DoctorDeps): Promise<Check[]> {
   }
 
   // Asked only of a machine signed in to lunamill.ai, which has chosen to
-  // send: anyone else would read it as a setting Lunamill needs.
-  if (secrets !== null && telemetryKey(d.env ?? process.env))
+  // send: anyone else would read it as a setting Lunamill needs. With
+  // telemetry off in the repository's config, the key has nothing to send.
+  if (
+    secrets !== null &&
+    s.telemetry.enabled &&
+    telemetryKey(d.env ?? process.env)
+  )
     out.push({
       ...(secrets.includes(KEY_NAME)
         ? { state: "pass", text: "Telemetry key in GitHub Actions" }

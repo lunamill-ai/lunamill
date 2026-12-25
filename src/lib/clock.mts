@@ -23,6 +23,9 @@ export type Clock = {
   costFrom?: string;
   /** The repository `pr` is in, while the clock holds one. */
   prRepo?: string | null;
+  /** There when telemetry was off in `prRepo`, or its config could not be
+   * read, as the clock took `pr`: its window is not sent. */
+  prQuiet?: true;
   /** The tickets a session refines at once; `issue` is null while it has
    * them. */
   batch?: string[];
@@ -102,6 +105,7 @@ export function parseClock(text: string): Clock | null {
       stage?: unknown;
       costFrom?: unknown;
       prRepo?: unknown;
+      prQuiet?: unknown;
       batch?: unknown;
     };
     if (Number.isNaN(Date.parse(clock.start))) return null;
@@ -113,6 +117,7 @@ export function parseClock(text: string): Clock | null {
         ? { costFrom: clock.costFrom }
         : {}),
       ...(typeof clock.prRepo === "string" ? { prRepo: clock.prRepo } : {}),
+      ...(clock.prQuiet === true ? { prQuiet: true as const } : {}),
       ...(Array.isArray(clock.batch) &&
       clock.batch.length > 0 &&
       clock.batch.every((key) => typeof key === "string")

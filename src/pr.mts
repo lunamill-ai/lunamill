@@ -55,7 +55,7 @@ import { labelOf, PR_LABELS, type Labels } from "./labels.mts";
 import type { Tickets } from "./tickets/types.mts";
 import { takeCost, type CostDeps } from "./ticket.mts";
 import { machineSessions } from "./telemetry/session-send.mts";
-import { record, recording, recordPull } from "./telemetry/record.mts";
+import { record, recordingHere, recordPull } from "./telemetry/record.mts";
 import type { Emitted } from "./telemetry/emit.mts";
 import * as say from "./lib/output.mts";
 
@@ -527,6 +527,8 @@ async function conflicts(
   return pull.mergeableState === "dirty" && !(await stoppedOn(p, pull));
 }
 
+const TELEMETRY_OFF = "✗ Telemetry is off. lunamill telemetry status says why.";
+
 /** Whether a conflict run stopped on the pull request's newest commit. */
 export async function stoppedOn(p: CodeHost, pull: Pull): Promise<boolean> {
   const stop = `conflict-stop head=${pull.head.sha}`;
@@ -750,10 +752,8 @@ export async function main(argv: string[], d: Deps): Promise<number> {
         const n = Number(pr);
         if (!Number.isInteger(n) || n <= 0 || !typed || more.length > 0)
           throw new Error(USAGE);
-        if (!recording(d.env ?? process.env)) {
-          say.plainError(
-            "✗ Telemetry is off. lunamill telemetry status says why.",
-          );
+        if (!(await recordingHere(d.env ?? process.env))) {
+          say.plainError(TELEMETRY_OFF);
           return 1;
         }
         await p.get(n);
@@ -932,8 +932,16 @@ export async function main(argv: string[], d: Deps): Promise<number> {
 
 /** `lunamill pr ...`. */
 export async function run(argv: string[]): Promise<number> {
-  const { repository, codeHost, runner } = await reachOf(process.env);
-  return main(argv, prDeps(repository, codeHost, runner));
+  try {
+    const { repository, codeHost, runner } = await reachOf(process.env);
+    return await main(argv, prDeps(repository, codeHost, runner));
+  } catch (error) {
+    // Config that can't be read keeps telemetry off, which is all
+    // `pr ticket` has to say.
+    if (argv[0] !== "ticket" || (await recordingHere(process.env))) throw error;
+    say.plainError(TELEMETRY_OFF);
+    return 1;
+  }
 }
 
 /** What `run` gives `main`, for the repository and the code host and

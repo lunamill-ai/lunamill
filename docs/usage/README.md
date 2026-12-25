@@ -98,17 +98,21 @@ many.
   environment you start a session in. What it does while paused is never
   sent, also after you unset it
   ([The environment](commands.md#the-environment)).
-- **For one repository,** you can't yet. A setting for it is _Planned_
-  ([What is built](../developing.md#what-is-built)).
-- **For builds in the cloud,** see
+- **For one repository,** its owner sets
+  [`telemetry: false`](../reference/config/telemetry.md#telemetry), which
+  turns it off for everyone who works in it, and for its builds in the
+  cloud.
+- **For builds in the cloud alone,** see
   [their page](cloud-builds.md#turn-it-off).
 
 **What you already sent stays** until [it is deleted](dashboard.md#delete-what-was-sent).
 
 Signed in or not, Lunamill keeps a small record of each session on your
 machine: its ID, where its transcript is, its repository, when it
-started, and whether it ran paused. Lunamill uses the start to work out the
-cost a session posts on a ticket. The transcript's place is never sent.
+started, and whether it ran paused, in a repository that turned usage
+reporting off, or in one that sends no skill or agent names. Lunamill uses
+the start to work out the cost a session posts on a ticket. The
+transcript's place is never sent.
 
 ## When something goes wrong
 

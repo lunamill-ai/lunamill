@@ -281,6 +281,10 @@ export async function explainLines(
   put(["pr-review", "enabled"], s.prReview.enabled);
   put(["pr-review", "rounds"], s.prReview.rounds);
 
+  block(["telemetry"]);
+  put(["telemetry", "enabled"], s.telemetry.enabled);
+  put(["telemetry", "detail"], s.telemetry.detail);
+
   block(["merge"]);
   block(["merge", "automatic"]);
   put(["merge", "automatic", "allow"], s.merge.automatic.allow);

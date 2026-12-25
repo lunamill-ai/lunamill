@@ -2,7 +2,15 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import * as ids from "@lunamill-ai/telemetry";
 import type { TelemetryEvent } from "@lunamill-ai/telemetry";
 import type {
@@ -11,9 +19,11 @@ import type {
   WorkflowRun,
 } from "../src/code-host/types.mts";
 import { run } from "../src/telemetry/commands.mts";
+import { openFromSettings } from "../src/telemetry/report.mts";
 import { Spool } from "../src/telemetry/spool.mts";
 import { memoryCodeHost } from "./memory-code-host";
 import { memoryTickets, type MemoryOptions, type Seed } from "./memory-tickets";
+import { repositoryAt, setTelemetry } from "./telemetry-repository";
 
 const NOW = Date.parse("2026-11-30T12:00:00.000Z");
 const DAY = 24 * 60 * 60 * 1000;
@@ -130,6 +140,7 @@ type Given = {
   kept?: { run: number; name: string; createdAt: string; file: string }[];
   fail?: Partial<Record<keyof CodeHost, Error>>;
   board?: number | null;
+  telemetry?: boolean;
 };
 
 async function report(given: Given = {}) {
@@ -139,6 +150,11 @@ async function report(given: Given = {}) {
     readyMoves: [],
     ...given.ticketOptions,
   });
+  const reads = [
+    vi.spyOn(tickets, "states"),
+    vi.spyOn(tickets, "readyMoves"),
+    vi.spyOn(tickets.board!, "read"),
+  ];
   const { codeHost, log } = memoryCodeHost([], {
     histories: given.histories ?? [],
     runs: given.runs ?? [],
@@ -153,6 +169,7 @@ async function report(given: Given = {}) {
     label: "lunamill",
     board: given.board === undefined ? 1 : given.board,
     ready: ["Ready"],
+    telemetry: given.telemetry ?? true,
   }));
   const code = await run("telemetry", ["report", ...(given.argv ?? [])], {
     env: given.env ?? env,
@@ -162,7 +179,7 @@ async function report(given: Given = {}) {
     err: (l) => err.push(l),
     open,
   });
-  return { code, out, err, open, log };
+  return { code, out, err, open, log, reads };
 }
 
 describe("lunamill telemetry report: what it reads and sends", () => {
@@ -428,6 +445,59 @@ describe("lunamill telemetry report: a read that fails", () => {
       expect(leftovers()).toEqual([]);
     },
   );
+});
+
+describe("lunamill telemetry report: in a repository whose telemetry is off", () => {
+  it("is told so by the repository's config", async () => {
+    const root = repositoryAt(join(dir, "repo"), "telemetry: true\n");
+    const here = process.cwd();
+    process.chdir(root);
+    onTestFinished(() => process.chdir(here));
+    expect((await openFromSettings()).telemetry).toBe(true);
+
+    setTelemetry(root, "telemetry: false\n");
+    expect((await openFromSettings()).telemetry).toBe(false);
+  });
+
+  const actions = {
+    GITHUB_ACTIONS: "true",
+    LUNAMILL_BOARD_SYNC: "success",
+    LUNAMILL_READY_MOVES: JSON.stringify([{ key: "12", at: daysAgo(5) }]),
+  };
+
+  it.each([
+    ["by hand", [], {}],
+    ["for one pull request", ["--pr", "31"], {}],
+    ["for some days", ["--days", "2"], {}],
+    ["in the Report job", [], actions],
+  ])("reads and sends nothing, and says so, %s", async (_, argv, over) => {
+    const { f, calls } = fakeFetch();
+    const { code, out, err, log, reads } = await report({
+      argv,
+      env: { ...env, ...over },
+      fetch: f,
+      histories: [history(31)],
+      runs: [ciRun()],
+      kept: [
+        {
+          run: 1,
+          name: "lunamill-unsent-build",
+          createdAt: daysAgo(1),
+          file: "[]",
+        },
+      ],
+      telemetry: false,
+    });
+
+    expect([code, out, err]).toEqual([
+      0,
+      ["Telemetry is off: sent nothing."],
+      [],
+    ]);
+    expect(calls).toEqual([]);
+    expect(log).toEqual([]);
+    for (const read of reads) expect(read).not.toHaveBeenCalled();
+  });
 });
 
 describe("lunamill telemetry report: moves to Ready", () => {
