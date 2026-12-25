@@ -1,6 +1,7 @@
 # telemetry-setting Specification
 
 ## Purpose
+
 A repository's `telemetry` setting: how it is read, and what a repository that sets it keeps from being recorded and sent, on a machine and in the cloud.
 
 ## Requirements

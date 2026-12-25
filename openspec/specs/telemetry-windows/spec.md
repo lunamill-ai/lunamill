@@ -188,7 +188,7 @@ Lunamill SHALL behave as this line says: Each agent recorded as working for a ti
 
 ### Requirement: A tied agent's window event
 
-Lunamill SHALL behave as this line says: With telemetry on, each window of "A tied agent's window" that closes sends one `session.work`: its `ticket` is the agent's ticket, its `stage` is `refine`, its `session` is the agent's own session ID ("A session of its own" in `telemetry-agent-session`), and its `data.start`, `at`, and `id` are as for any window. So no session's windows overlap. "A window of a repository that is off" and "A clock notes its pull request's repository is off" say which windows send none.
+Lunamill SHALL behave as the scenario below says, in the Spec line's own words.
 
 #### Scenario: A tied agent's window event
 
