@@ -211,9 +211,9 @@ them.
 - **No hook runs,** `commands.before-commit` included. The gate is what
   checks a commit.
 - **A picture can't be attached.** The pull request says so in place of a
-  screenshot, and is marked ready as any other is: missing pictures leave
-  none a draft, and neither does a look the owner settled when the ticket
-  was refined.
+  screenshot, and is marked ready as any other is, unless something else
+  keeps it a draft: missing pictures alone leave none a draft, and neither
+  does a look the owner settled when the ticket was refined.
 - **What comes before "marked ready" comes before `lunamill pr open`,** the
   fresh-agent trace included, since nobody marks it ready by hand. A
   follow-up alone comes right after it, since it is listed there.
