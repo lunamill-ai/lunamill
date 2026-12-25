@@ -88,7 +88,8 @@ Then run `lunamill sync` and commit the lock, as for `telemetry: false`.
 - **It doesn't turn sending on.** If a preset turns telemetry off and
   your repository sets only `detail`, telemetry stays off.
 - **It applies from then on.** What was already sent, from a machine or a
-  cloud run, keeps its names and can't be taken back. What a session does
+  cloud run, keeps its names until [it is
+  deleted](../../usage/dashboard.md#delete-what-was-sent). What a session does
   while it is `stages` is never sent with its names, also after you set
   `skills` again.
 
