@@ -5,7 +5,8 @@ _Early access: app.lunamill.ai is invite-only for now._
 [app.lunamill.ai](https://app.lunamill.ai) shows what your tickets cost and
 where the time went, from what [usage reporting](README.md) sends. Sign in with the code host account you used for
 `lunamill login`: it shows what
-[that account's machines and builds sent](cloud-builds.md#whose-dashboard-it-shows-on).
+that account's machines and builds sent. To see your whole team's work, join
+[your organization's shared dashboard](cloud-builds.md#whose-dashboard-it-shows-on).
 
 | Page                | What it answers                                                                                                                        |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -42,7 +43,7 @@ again. What it already sent stays, and there is no way to have it deleted
 yet.
 
 You can revoke only your own keys. When someone leaves your organization, what
-their machine sent stays in their workspace, and only they can revoke its key.
+they shared stays on its dashboard, and only they can revoke their machine's key.
 If they confirmed the code for builds in the cloud, delete the secret
 ([Turn it off](cloud-builds.md#turn-it-off)), and have someone else run
 `lunamill init --org` again.

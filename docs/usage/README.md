@@ -122,7 +122,7 @@ Run `lunamill telemetry status`:
 - **`On`, with nothing waiting and no `Last sent`:** no session has sent
   anything yet. End one in a repository that uses Lunamill.
 - **`On`, with a `Last sent`:** you may be signed in to the dashboard with
-  another account. It shows only what the account that ran
+  another account. Your own dashboard shows only what the account that ran
   `lunamill login` sent.
 
 ### The dashboard is missing earlier work
