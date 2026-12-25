@@ -23,9 +23,8 @@ only send usage. It is kept in
 [the file on your machine](../security/credentials.md#the-file-on-your-machine),
 which a [session](../reference/glossary.md#session) can't read.
 
-**Signing in also sends the last 30 days.** The next time a session sends its
-usage, this machine's sessions of the last 30 days go too, from every
-repository on it that uses Lunamill.
+**Signing in sends nothing from before it.** A session that is running when
+you sign in sends what it does from then on, so your dashboard starts empty.
 
 An account with no invitation sees this, and nothing is sent. There is no way
 to ask for one yet:
@@ -90,12 +89,13 @@ $ lunamill logout
 Signed out of api.lunamill.ai. This machine sends nothing now.
 ```
 
-Signing in again later sends what you did in between, up to 30 days of it,
-with any events that were still waiting.
+Signing in again later sends nothing from the time in between. Events that
+were still waiting when you signed out are dropped, and `logout` says how
+many.
 
-- **To pause it,** set `DO_NOT_TRACK=1` or `LUNAMILL_TELEMETRY=off` in your
-  environment. This only puts sending off: what you work on meanwhile goes
-  once you unset it, up to 30 days later.
+- **To pause it,** set `DO_NOT_TRACK=1` or `LUNAMILL_TELEMETRY=off` in the
+  environment you start a session in. That session is never sent, also
+  after you unset it ([The environment](commands.md#the-environment)).
 - **For one repository,** you can't yet. A setting for it is _Planned_
   ([What is built](../developing.md#what-is-built)).
 - **For builds in the cloud,** see
@@ -104,8 +104,9 @@ with any events that were still waiting.
 **What you already sent stays.** There is no way to have it deleted yet.
 
 Signed in or not, Lunamill keeps a small record of each session on your
-machine: its ID, where its transcript is, its repository, and when it
-started. The transcript's place is never sent.
+machine: its ID, where its transcript is, its repository, when it
+started, and whether it ran paused. The cost a session posts on a ticket
+counts from it. The transcript's place is never sent.
 
 ## When something goes wrong
 
@@ -121,6 +122,11 @@ Run `lunamill telemetry status`:
 - **`On`, with a `Last sent`:** you may be signed in to the dashboard with
   another account. It shows only what the account that ran
   `lunamill login` sent.
+
+### The dashboard is missing earlier work
+
+Work from before you signed in is never sent, and neither is a session that
+ran paused, or one from between a sign-out and the next sign-in.
 
 ### It says On, but the last event was not recorded
 

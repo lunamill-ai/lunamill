@@ -20,6 +20,7 @@ import {
   DASHBOARD,
   KEY_NAME,
   KEY_TOOL,
+  SIGNED_IN,
   spoolDir,
   telemetryKey,
   turnedOff,
@@ -53,6 +54,19 @@ const defaults = (): Deps => ({
 
 const eventCount = (n: number) => `${n} event${n === 1 ? "" : "s"}`;
 
+/** The key in the credentials file, whatever the environment holds. */
+const keptKey = (env: Env) => telemetryKey({ ...env, [KEY_NAME]: "" });
+
+/** Asks lunamill.ai to revoke a key this machine no longer uses. Quiet when
+ * it can't: the dashboard can revoke it. */
+async function revoke(d: Deps, key: string): Promise<void> {
+  try {
+    await post(d, "/v1/keys/revoke", {}, key);
+  } catch {
+    // The machine has let go of the key either way.
+  }
+}
+
 export async function login(d: Deps): Promise<number> {
   let got: KeyOutcome;
   try {
@@ -66,20 +80,29 @@ export async function login(d: Deps): Promise<number> {
     return 1;
   }
   switch (got.state) {
-    case "key":
+    case "key": {
+      const earlier = keptKey(d.env);
       writeCredential({
         tool: KEY_TOOL,
         site: apiHost(d.env),
-        values: { [KEY_NAME]: got.key },
+        values: {
+          [KEY_NAME]: got.key,
+          [SIGNED_IN]: new Date(d.now()).toISOString(),
+        },
         env: d.env,
       });
+      // After the key is written: an event a running session adds with the
+      // earlier key would otherwise go with the new one.
+      new Spool(spoolDir(d.env)).clear();
       d.out(
         `✓ Signed in${got.login ? ` as ${got.login}` : ""}. This machine now sends its usage to ${apiHost(d.env)}.`,
       );
       d.out(
         `Once a session ends, its usage shows on your dashboard: ${DASHBOARD}`,
       );
+      if (earlier) await revoke(d, earlier.key);
       return 0;
+    }
     case "refused":
       d.err(
         `✗ ${got.message ?? "lunamill.ai is not open to this account yet."}`,
@@ -102,18 +125,15 @@ export async function login(d: Deps): Promise<number> {
 
 export async function logout(d: Deps): Promise<number> {
   const site = apiHost(d.env);
-  const found = telemetryKey({ ...d.env, [KEY_NAME]: "" });
-  if (found)
-    try {
-      await post(d, "/v1/keys/revoke", {}, found.key);
-    } catch {
-      // The key is forgotten here either way; the dashboard can revoke it.
-    }
-  const removed = removeCredential({ tool: KEY_TOOL, site, env: d.env });
+  const found = keptKey(d.env);
+  if (found) await revoke(d, found.key);
+  if (!removeCredential({ tool: KEY_TOOL, site, env: d.env })) {
+    d.out(`This machine was not signed in to ${site}.`);
+    return 0;
+  }
+  const dropped = new Spool(spoolDir(d.env)).clear();
   d.out(
-    removed
-      ? `Signed out of ${site}. This machine sends nothing now.`
-      : `This machine was not signed in to ${site}.`,
+    `Signed out of ${site}. This machine sends nothing now.${dropped > 0 ? ` Dropped ${eventCount(dropped)} that ${dropped === 1 ? "was" : "were"} waiting.` : ""}`,
   );
   return 0;
 }

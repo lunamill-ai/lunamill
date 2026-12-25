@@ -46,7 +46,7 @@ are made. There is no preview before you sign in.
   Lunamill runs lunamill.ai and can reach what is stored there. Its [privacy
   page](https://www.lunamill.ai/privacy) says who else handles it.
 - **It is kept with no end date,** and there is no way to have it deleted yet.
-- **Signing in also sends this machine's last 30 days**
+- **Nothing a session did before you signed in is sent**
   ([Turn it on](README.md#turn-it-on)).
 
 ## What is never sent
@@ -62,11 +62,15 @@ and lunamill.ai drops it again when it arrives.
 ## What names you or your work
 
 - **Your repository's name,** with its tickets' and pull requests' numbers.
-- **Every session on a machine that is signed in,** whether or not it works a
-  ticket, in each repository that uses Lunamill.
+- **Every session on a machine that is signed in,** from the moment it
+  signed in, whether or not it works a ticket, in each repository that uses
+  Lunamill.
 - **Every pull request in the repository,** your teammates' included, once
   [builds in the cloud](cloud-builds.md#the-report-job) report: its number and
   dates, and never who opened it.
+- **The history of a pull request or a ticket you work on,** from before
+  you signed in too: each state it reached and each CI run, with its date,
+  as your code host records them.
 - **Commit hashes,** on CI runs.
 - **The names of your repository's own skills and agents,** such as
   `deploy-preview`, and of plugins from a marketplace your repository adds,

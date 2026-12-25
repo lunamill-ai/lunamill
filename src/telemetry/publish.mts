@@ -145,7 +145,7 @@ export function runEvents(
       },
       {
         session: usage.session,
-        firstSeen: usage.started,
+        from: usage.started,
         repo: run.repository,
         ids,
       },

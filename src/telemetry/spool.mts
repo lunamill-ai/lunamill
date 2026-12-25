@@ -103,6 +103,17 @@ export class Spool {
     for (const file of files) rmSync(file, { force: true });
   }
 
+  /** Drops every event that waits, with what the last send that failed left
+   * behind, and returns how many it dropped. */
+  clear(): number {
+    const queued = this.list();
+    this.remove(queued.map((q) => q.file));
+    const state = this.state();
+    if (state.failures > 0 || state.next > 0 || state.lastError !== null)
+      this.saveState({ ...state, failures: 0, next: 0, lastError: null });
+    return queued.length;
+  }
+
   /** Drops events older than 30 days, then the oldest past 10 MB. */
   prune(now: number): void {
     const queued = this.list();

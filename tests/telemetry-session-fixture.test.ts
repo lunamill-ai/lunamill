@@ -30,7 +30,7 @@ const events = (): Made[] =>
   sessionEvents(readSession(DIR, claude.session_id)!, {
     session: claude.session_id,
     repo: "acme/widgets",
-    firstSeen: "2026-12-02T00:00:00.000Z",
+    from: "2026-12-02T00:00:00.000Z",
     final: true,
     where: {
       // The folder the session ran in, as its transcripts name it.

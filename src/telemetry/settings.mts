@@ -4,7 +4,7 @@
 // nothing at all.
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { hasEntry, readCredential } from "../lib/credentials.mts";
+import { hasEntry, keptText, readCredential } from "../lib/credentials.mts";
 
 type Env = Record<string, string | undefined>;
 
@@ -16,6 +16,9 @@ export const KEY_NAME = "LUNAMILL_TELEMETRY_TOKEN";
 
 /** The credentials file's entry for keys, filed by the API's host. */
 export const KEY_TOOL = "telemetry";
+
+/** When the machine signed in, kept beside its key in that entry. */
+export const SIGNED_IN = "signed-in";
 
 /** Where a person sees their usage. */
 export const DASHBOARD = "https://app.lunamill.ai";
@@ -46,6 +49,11 @@ export function turnedOff(env: Env): string | null {
   return null;
 }
 
+/** Whether telemetry is paused for a command run with `env`. The process's
+ * own environment can turn it off too, as the test runner's does. */
+export const paused = (env: Env): boolean =>
+  turnedOff(process.env) !== null || turnedOff(env) !== null;
+
 export type Key = { key: string; source: "env" | "file" };
 
 /** The ingest key, or null when there is none or it cannot be read. */
@@ -63,6 +71,20 @@ export function telemetryKey(env: Env): Key | null {
   } catch {
     return null;
   }
+}
+
+/** When `lunamill login` got the key this machine sends with, or null for a
+ * key with no such moment: one from the environment, or one kept before
+ * the moment was. */
+export function signInAt(env: Env): string | null {
+  if (telemetryKey(env)?.source !== "file") return null;
+  const at = keptText({
+    tool: KEY_TOOL,
+    site: apiHost(env),
+    name: SIGNED_IN,
+    env,
+  });
+  return at !== null && !Number.isNaN(Date.parse(at)) ? at : null;
 }
 
 /** Whether the credentials file holds a key; null when that cannot be
