@@ -1042,6 +1042,19 @@ describe("the docs", () => {
     );
   });
 
+  it("list every settings key under Every key, telemetry marked early access", () => {
+    const rows = [
+      ...sectionOf(read(`${SETTINGS}/README.md`), "## Every key").matchAll(
+        /^\| \[`([^`]+)`\]\(\1\.md\) +\| (.+?) +\|$/gm,
+      ),
+    ].map(([, key, sets]) => [key!, sets!] as const);
+
+    expect(rows.map(([key]) => key).sort()).toEqual(
+      SETTINGS_KEYS[""].filter((key) => !IN_EVERY_FILE.includes(key)).sort(),
+    );
+    expect(new Map(rows).get("telemetry")).toMatch(/\. Early access$/);
+  });
+
   it("link a settings key to its entry where a page first names it", () => {
     const entries = settingsEntries(settingsText());
     const found = pages()

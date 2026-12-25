@@ -110,14 +110,15 @@ Lunamill reads them.
 **How each part of Lunamill behaves.** Each block is named for the part
 it changes.
 
-| Key                         | What it sets                                                              |
-| --------------------------- | ------------------------------------------------------------------------- |
-| [`builds`](builds.md)       | What starts a build from the board                                        |
-| [`cloud`](cloud.md)         | Every session in the cloud: where it runs, what it reaches, how long      |
-| [`plugins`](plugins.md)     | Your own skills and agents                                                |
-| [`pr-review`](pr-review.md) | The automated review, and how many of its rounds a session answers first  |
-| [`merge`](merge.md)         | The pull requests that merge themselves, and the checks a person approves |
-| [`rules`](rules.md)         | Lunamill's rules, tuned for your repository                               |
+| Key                         | What it sets                                                                 |
+| --------------------------- | ---------------------------------------------------------------------------- |
+| [`builds`](builds.md)       | What starts a build from the board                                           |
+| [`cloud`](cloud.md)         | Every session in the cloud: where it runs, what it reaches, how long         |
+| [`plugins`](plugins.md)     | Your own skills and agents                                                   |
+| [`pr-review`](pr-review.md) | The automated review, and how many of its rounds a session answers first     |
+| [`merge`](merge.md)         | The pull requests that merge themselves, and the checks a person approves    |
+| [`rules`](rules.md)         | Lunamill's rules, tuned for your repository                                  |
+| [`telemetry`](telemetry.md) | Whether usage about this repository may be sent to lunamill.ai. Early access |
 
 [Example config files](examples.md) shows three whole files.
 
