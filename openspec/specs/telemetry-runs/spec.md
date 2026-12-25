@@ -215,12 +215,12 @@ Lunamill SHALL behave as this line says: `validateEvent` accepts a `run.started`
 
 ### Requirement: Every event goes through emit
 
-Lunamill SHALL behave as this line says: Every `session.request`, `run.started`, and `run.ended` a machine or a cloud run's Publish records goes through `emit`, and the file line 60 keeps holds the events as `emit` passed them. So the setting #153 builds, `telemetry.detail: stages`, leaves out every run and every request's agent in `emit` alone, whichever ticket is built first, and nothing here reads the setting.
+Lunamill SHALL behave as the scenario below says, in the Spec line's own words.
 
 #### Scenario: Every event goes through emit
 
 - **WHEN** a machine or a cloud run's Publish records a `session.request`, `run.started`, or `run.ended`
-- **THEN** Every `session.request`, `run.started`, and `run.ended` a machine or a cloud run's Publish records goes through `emit`, and the file line 60 keeps holds the events as `emit` passed them. So the setting #153 builds, `telemetry.detail: stages`, leaves out every run and every request's agent in `emit` alone, whichever ticket is built first, and nothing here reads the setting.
+- **THEN** it goes through `emit`, which leaves out every run and every request's agent where the config says `telemetry.detail: stages` ("Detail stages leaves out runs and agents" in `telemetry-setting`). A session's send on a machine leaves them out before `emit`, for a session marked `stages` and for what is dated before its `namesFrom` ("A session found with detail stages" and "A session found with detail skills again" in `telemetry-session-send`).
 
 ### Requirement: An end mark is read from its result
 
