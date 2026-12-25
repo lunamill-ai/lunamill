@@ -39,12 +39,14 @@ are made. There is no preview before you sign in.
 
 ## Who gets it, and for how long
 
-- **It goes to lunamill.ai,** at `api.lunamill.ai`, and into the
-  [workspace](cloud-builds.md#whose-dashboard-it-shows-on) of the account that
-  signed in, which is what that account sees on the dashboard.
-- **Only that account can open the workspace.** Nobody can be added to it yet.
-  Lunamill runs lunamill.ai and can reach what is stored there. Its [privacy
-  page](https://www.lunamill.ai/privacy) says who else handles it.
+- **It goes to lunamill.ai,** at `api.lunamill.ai`, and onto the
+  [dashboard](cloud-builds.md#whose-dashboard-it-shows-on) of the account that
+  signed in, which only that account can open.
+- **When you join your organization's shared dashboard,** everyone else who
+  joined it sees what you did in the organization's repositories, under your
+  username, including what you sent before you joined.
+- **The people who run Lunamill can reach what is stored there.** The
+  [privacy page](https://www.lunamill.ai/privacy) says who else handles it.
 - **It is kept with no end date,** and there is no way to have it deleted yet.
 - **Signing in also sends this machine's last 30 days**
   ([Turn it on](README.md#turn-it-on)).
