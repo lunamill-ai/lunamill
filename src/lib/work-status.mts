@@ -376,6 +376,9 @@ export type Derived = {
   across?: { repository: string; number: number }[];
 };
 
+/** Marks a pull request the session left for its owner to mark ready. */
+export const OWNER_MARK = "<!-- factory: owner-marks-ready -->";
+
 /** The pull requests that put this issue In review: those that close it. */
 export function reviewingPulls(issue: Issue, pulls: PullRequest[]) {
   return pulls.filter((pull) => pull.closes.includes(issue.key));
@@ -424,6 +427,17 @@ function claimSession(
     session: sessionText(claim.marker.where, claim.marker.id),
     runsIn: runsIn(claim.marker.where),
   };
+}
+
+/** The session In review: the last claim's, unless every open pull request
+ * is a draft left for its owner, which nothing else moves. */
+function reviewSession(
+  claim: Marked | null,
+  open: Pick<PullRequest, "isDraft" | "body">[],
+): Pick<Derived, "session" | "runsIn"> {
+  return open.every((p) => p.isDraft && p.body.includes(OWNER_MARK))
+    ? { session: "Waiting on you", runsIn: "" }
+    : claimSession(claim);
 }
 
 /** When the ticket became done: the merge lunamill recorded, else its
@@ -486,10 +500,13 @@ function deriveOwn(
   }
 
   const stands = repositories ? standing(repositories) : null;
-  if (stands?.reviewing)
+  if (repositories && stands?.reviewing)
     return {
       status: "In review",
-      ...claimSession(work.lastLive),
+      ...reviewSession(
+        work.lastLive,
+        repositories.flatMap((r) => r.pulls.filter((p) => p.state === "open")),
+      ),
       since: stands.open.map((p) => p.at).sort()[0] ?? null,
       pulls: [],
     };
@@ -501,7 +518,7 @@ function deriveOwn(
     )[0];
     return {
       status: "In review",
-      ...claimSession(work.lastLive),
+      ...reviewSession(work.lastLive, reviewing),
       since: first.createdAt,
       pulls: reviewing.map((pull) => pull.number),
     };

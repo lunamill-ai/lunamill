@@ -18,6 +18,7 @@ import {
   toClear,
   toSnapshot,
   doneAt,
+  OWNER_MARK,
   workState,
   type CommentKind,
   type Issue,
@@ -272,6 +273,43 @@ describe("derive", () => {
       runsIn: "Local",
       since: at(30),
       pulls: [50],
+    });
+  });
+
+  describe("with a draft left for its owner to mark ready", () => {
+    const left = (over: Partial<PullRequest> = {}) =>
+      pull({ body: `Closes #7\n\n${OWNER_MARK}\n`, ...over });
+    const inReview = (pulls: PullRequest[]) =>
+      derive(
+        issue({ comments: [said(1, "claim actions 123456789")] }),
+        null,
+        pulls,
+      );
+    const building = {
+      status: "In review",
+      session: "123456789",
+      runsIn: "Actions",
+    };
+
+    it("waits on you, In review", () => {
+      expect(inReview([left()])).toEqual({
+        status: "In review",
+        session: "Waiting on you",
+        runsIn: "",
+        since: at(30),
+        pulls: [50],
+      });
+    });
+
+    it.each([
+      ["once it is marked ready", [left({ isDraft: false })]],
+      ["for a draft without the mark", [pull()]],
+      [
+        "while another pull request is not left for its owner",
+        [left(), pull({ number: 51 })],
+      ],
+    ])("names the last claim's session %s", (_, pulls) => {
+      expect(inReview(pulls)).toMatchObject(building);
     });
   });
 
@@ -706,6 +744,23 @@ describe("a ticket across repositories", () => {
       since: at(30),
       across: [{ repository: "acme/web", number: 41 }],
     });
+  });
+
+  it("waits on you while every open pull request is a draft left for its owner", () => {
+    const left = linked({ isDraft: true, body: OWNER_MARK });
+    const merged = linked({ state: "merged", mergedAt: at(40) });
+    const session = (api: LinkedPull[], web: LinkedPull[]) => {
+      const d = derived({ comments: [claim] }, both(api, web));
+      return [d.status, d.session, d.runsIn];
+    };
+    const waits = ["In review", "Waiting on you", ""];
+    const building = ["In review", "s1", "Local"];
+
+    expect(session([left], [left])).toEqual(waits);
+    expect(session([merged], [left])).toEqual(waits);
+    expect(session([left], [linked()])).toEqual(building);
+    // A second one open in the same repository counts too.
+    expect(session([left, linked({ number: 89 })], [left])).toEqual(building);
   });
 
   it("is in progress while a repository has none, whatever the others have", () => {

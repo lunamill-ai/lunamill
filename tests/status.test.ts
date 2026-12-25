@@ -29,7 +29,7 @@ import {
   parseSettings,
   type Settings,
 } from "../src/config.mts";
-import { watchOf } from "../src/lib/work-status.mts";
+import { OWNER_MARK, watchOf } from "../src/lib/work-status.mts";
 import { fakeSettings } from "./fake-gh";
 import { memoryTickets } from "./memory-tickets";
 import { memoryCodeHost } from "./memory-code-host";
@@ -735,6 +735,40 @@ describe("formatRows in a terminal", () => {
         new RegExp(` {2}${re(p("yellow", "Waiting on you"))}$`),
       ),
     );
+  });
+
+  it("prints it for a draft left for its owner, with no stale flag, over the draft's line as it is", () => {
+    const lines = styled(
+      [
+        issue(1, {
+          comments: [
+            {
+              id: "3",
+              author: "acme",
+              createdAt: "2026-11-01T11:00:00Z",
+              body: "<!-- work-status: claim actions 123 -->\n<!-- agent -->",
+            },
+          ],
+        }),
+      ],
+      [
+        pull(9, {
+          createdAt: "2026-11-01T12:00:00Z",
+          closes: ["1"],
+          body: OWNER_MARK,
+          isDraft: true,
+          openThreads: 0,
+        }),
+      ],
+    );
+
+    const heading = lines.findIndex((l) => l.includes("In review"));
+    expect(lines.slice(heading + 1)).toEqual([
+      expect.stringMatching(
+        new RegExp(` {2}${re(p("yellow", "Waiting on you"))}$`),
+      ),
+      expect.stringContaining("draft · checks passing · no open threads"),
+    ]);
   });
 
   it("links an Actions run's ID to the run's page", () => {

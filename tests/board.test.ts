@@ -16,6 +16,7 @@ import {
 } from "../src/board.mts";
 import {
   DEFAULT_COLUMNS,
+  OWNER_MARK,
   toSnapshot,
   type BoardField,
   type PullRequest,
@@ -478,6 +479,35 @@ describe("apply", () => {
     expect(to("PVTI_16")).toEqual([
       { field: "Status", optionName: "In review" },
     ]);
+  });
+
+  it("says a draft left for its owner waits on you, until it is marked ready", async () => {
+    const { d, files, mem } = deps(seeded(), { GH_TOKEN: "t" });
+    const card = () => {
+      const { status, session, runsIn } = mem.board.get("16")!;
+      return { status, session, runsIn };
+    };
+    const sync = async (isDraft: boolean) => {
+      const saved: Saved = structuredClone(SAVED);
+      const pull = saved.pulls.find((p) => p.number === 40)!;
+      Object.assign(pull, { isDraft, body: `Closes #16\n\n${OWNER_MARK}` });
+      files["in.json"] = JSON.stringify(saved);
+      expect(await main(["apply", "--in", "in.json"], d)).toBe(0);
+    };
+
+    await sync(true);
+    expect(card()).toEqual({
+      status: "In review",
+      session: "Waiting on you",
+      runsIn: "",
+    });
+
+    await sync(false);
+    expect(card()).toEqual({
+      status: "In review",
+      session: "359bd84e",
+      runsIn: "Local",
+    });
   });
 
   it("writes nothing with --dry-run", async () => {

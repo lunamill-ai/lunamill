@@ -133,9 +133,9 @@ again, delete the four lines and run `lunamill init`.
 
 Sessions never write the board. They record what they did on the ticket,
 and the **board sync**, a workflow in your repository's CI, sets the board
-to match. It runs after a session records something, when a pull request
-opens, closes, or merges, and nightly, and overwrites anything typed into
-its fields.
+to match, overwriting anything typed into its fields. It runs after a
+session records something, when a pull request opens, closes, merges, is
+marked ready, or is made a draft, and nightly.
 
 ## Its config
 
