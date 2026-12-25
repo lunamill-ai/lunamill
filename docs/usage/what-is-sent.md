@@ -45,8 +45,8 @@ are made. There is no preview before you sign in.
 - **When you join your organization's shared dashboard,** everyone else who
   joined it sees what you did in the organization's repositories, under your
   username, including what you sent before you joined.
-- **The people who run Lunamill can reach what is stored there.** The
-  [privacy page](https://www.lunamill.ai/privacy) says who else handles it.
+- **Lunamill runs lunamill.ai** and can reach what is stored there. Its [privacy
+  page](https://www.lunamill.ai/privacy) says who else handles it.
 - **It is kept with no end date,** and there is no way to have it deleted yet.
 - **Signing in also sends this machine's last 30 days**
   ([Turn it on](README.md#turn-it-on)).

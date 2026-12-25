@@ -39,7 +39,8 @@ Usage of builds in the cloud. Your browser should open this address. If it does 
 
 A machine's usage goes to the dashboard of the person who ran `lunamill login`
 on it. Builds in the cloud go to the dashboard of the person who confirmed the
-code. Only that person can open it.
+code. Only that person can open it, and it is what `lunamill init` calls their
+workspace.
 
 **A team shares one dashboard for its organization.** Each of you opens the
 menu beside the Lunamill logo, picks **Add an organization**, and joins yours.
@@ -51,7 +52,7 @@ filter it to one person or to builds in the cloud.
 - **Joining shares what you already sent** from those repositories, too.
 - **When your organization isn't listed,** someone who owns it may have to
   approve Lunamill in its settings on your code host, under "Third-party
-  access".
+  access". If it uses single sign-on, sign in to it there first.
 
 ## What each run sends
 
