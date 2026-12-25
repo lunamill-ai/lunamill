@@ -335,7 +335,9 @@ the customer's own included (A8).
   window's spend lands on the UTC day of its event's `at` (**code**,
   `rollup.ts`).
 - **L5. Every rollup can be rebuilt from the stored events,** which are
-  never changed or deleted (**code**, `rollup.ts`, migration 001).
+  never changed. A dashboard's events are deleted only all at once, with
+  every rollup made from them (**code**, lunamill.ai `packages/db/src/rollup.ts`,
+  `packages/db/src/deletion.ts`, migrations 001 and 015).
 - **L6. Nothing compares the app's numbers with another source**
   (**code**: no such test or job in either repository).
 - **L7. The app deploys its copy of the schema before a Lunamill release

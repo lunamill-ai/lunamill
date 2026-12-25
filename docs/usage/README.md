@@ -105,7 +105,7 @@ many.
 - **For builds in the cloud alone,** see
   [their page](cloud-builds.md#turn-it-off).
 
-**What you already sent stays.** There is no way to have it deleted yet.
+**What you already sent stays** until [it is deleted](dashboard.md#delete-what-was-sent).
 
 Signed in or not, Lunamill keeps a small record of each session on your
 machine: its ID, where its transcript is, its repository, when it

@@ -47,7 +47,8 @@ are made. There is no preview before you sign in.
   username, including what you sent before you joined.
 - **Lunamill runs lunamill.ai** and can reach what is stored there. Its [privacy
   page](https://www.lunamill.ai/privacy) says who else handles it.
-- **It is kept with no end date,** and there is no way to have it deleted yet.
+- **It is kept until it is deleted:** [by you, on your own dashboard, and by an
+  owner, on your organization's](dashboard.md#delete-what-was-sent).
 - **Nothing a session did before you signed in is sent**
   ([Turn it on](README.md#turn-it-on)).
 

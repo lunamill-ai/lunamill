@@ -39,11 +39,22 @@ The Machines page lists each machine that ran `lunamill login`, and each key
 `lunamill init` made for builds in the cloud, such as `GitHub Actions: acme`.
 
 Revoke a key there when you lose a machine. It can't be undone: that machine sends nothing until someone runs `lunamill login` on it
-again. What it already sent stays, and there is no way to have it deleted
-yet.
+again. What it already sent stays until you [delete everything on your
+dashboard](#delete-what-was-sent).
 
 You can revoke only your own keys. When someone leaves your organization, what
 they shared stays on its dashboard, and only they can revoke their machine's key.
 If they confirmed the code for builds in the cloud, delete the secret
 ([Turn it off](cloud-builds.md#turn-it-off)), and have someone else run
 `lunamill init --org` again.
+
+## Delete what was sent
+
+Pick the dashboard in the menu beside the Lunamill logo, open **Settings**, and choose **Delete usage**. Once you confirm, it deletes everything that dashboard holds. It can't be undone.
+
+- **Your own dashboard** can be deleted only by you. Your account and your machines stay, and what they send from then on shows as before.
+- **An organization's shared dashboard** can be deleted only by an owner of the organization on your code host, and only an owner sees Settings there. Its members stay joined, and what they do from then on shows as before.
+- **Each dashboard is deleted on its own.** Deleting yours leaves what you shared with an organization, and deleting an organization's dashboard leaves each member's own.
+- **What was deleted doesn't come back.** Lunamill doesn't keep anything dated before the deletion that arrives later, whether [the Report job](cloud-builds.md#the-report-job) sends it or you do.
+- **Backups keep a copy of it for 7 more days.**
+- **Your account, and the names of your machines and keys, can't be deleted yet.**

@@ -1982,6 +1982,35 @@ describe("the docs on usage reporting", () => {
     ]);
   });
 
+  it("say how to delete what was sent, and never that it can't be deleted", () => {
+    const dashboard = read("docs/usage/dashboard.md");
+    expect(anchorsOf(dashboard)).toContain("delete-what-was-sent");
+    const section = (heading: string) =>
+      dashboard.split(/^## /m).find((s) => s.startsWith(`${heading}\n`));
+    expect(section("Keys")).toContain("(#delete-what-was-sent)");
+    expect(section("Delete what was sent")).toMatch(
+      /\*\*Settings\*\*[^.]*\*\*Delete usage\*\*/,
+    );
+
+    const linking = PAGES.filter((page) =>
+      read(`docs/usage/${page}`).includes(
+        "(dashboard.md#delete-what-was-sent)",
+      ),
+    );
+    expect(linking.sort()).toEqual([
+      "README.md",
+      "cloud-builds.md",
+      "what-is-sent.md",
+    ]);
+
+    const refusing = PAGES.filter((page) =>
+      /no way to (delete|have (it|them|your usage) deleted)|(it|usage|sent) (can't|cannot) be deleted/i.test(
+        read(`docs/usage/${page}`).replace(/\s+/g, " "),
+      ),
+    );
+    expect(refusing).toEqual([]);
+  });
+
   it("show an event as the schema takes it, with every field it can carry", () => {
     const [, shown] = /^```json\n([\s\S]*?)^```/m.exec(
       read("docs/usage/what-is-sent.md"),
