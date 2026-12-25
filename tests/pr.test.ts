@@ -2152,6 +2152,23 @@ describe("which ticket a pull request's events name", () => {
     );
 
     it.each([
+      ["another command", ["view", "7"], false],
+      ["ticket, on a machine that sends", ["ticket", "7", "9"], true],
+    ])("keeps the error of a lost lock for %s", async (_, words, sends) => {
+      quiet();
+      vi.mocked(recordingHere).mockResolvedValue(sends);
+      const root = repositoryAt(mkdtempSync(join(tmpdir(), "pr-lost-")), "");
+      onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+      loseLock(root);
+      const here = process.cwd();
+      process.chdir(root);
+      onTestFinished(() => process.chdir(here));
+
+      await expect(run(words)).rejects.toThrow("config.lock is missing");
+      expect(errors).toEqual([]);
+    });
+
+    it.each([
       ["a number that is no pull request", ["13", "9"], "13"],
       ["a ticket it cannot read", ["7", "99"], "#99"],
     ])(
