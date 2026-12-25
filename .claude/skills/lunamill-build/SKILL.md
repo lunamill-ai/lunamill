@@ -484,7 +484,9 @@ prevents is a build that met its ticket's criteria and dropped the
 mockup's colors, dimming, count format, and underline until the owner ran
 it. When the images cannot be attached,
 still list every difference, and say in the
-section that the images are missing; the build does not stop for them.
+section that the images are missing; the build does not stop for them, and
+the pull request is still marked ready, unless something else keeps it a
+draft.
 
 ```bash
 lunamill pr closes PR
@@ -513,6 +515,10 @@ report tells the owner the review is theirs to start and work, with
 slices does. When it changes a line the repository's rules leave for the
 owner to write, say the owner wrote it and link where they did, or the
 review holds it as High.
+
+No other pull request stays a draft for its look: one whose ticket has a
+mockup had its look settled when the ticket was refined, and is marked
+ready as below, with or without its images.
 
 When the gate passes and everything is pushed, mark it ready for review,
 once GitHub shows the pushed commit as its head and every CI run on it has
