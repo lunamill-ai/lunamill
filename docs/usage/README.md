@@ -101,7 +101,10 @@ many.
 - **For one repository,** its owner sets
   [`telemetry: false`](../reference/config/telemetry.md#telemetry), which
   turns it off for everyone who works in it, and for its builds in the
-  cloud.
+  cloud. It takes effect on a machine once that commit is checked out there,
+  and in the cloud once it merges. Usage already waiting on a machine is still
+  sent, and so is [the number of a ticket built in another
+  repository](what-is-sent.md#what-names-you-or-your-work).
 - **For builds in the cloud alone,** see
   [their page](cloud-builds.md#turn-it-off).
 
