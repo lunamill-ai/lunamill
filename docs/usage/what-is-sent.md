@@ -64,7 +64,11 @@ and lunamill.ai drops it again when it arrives.
 
 ## What names you or your work
 
-- **Your repository's name,** with its tickets' and pull requests' numbers.
+- **Your repository's name,** with its tickets' and pull requests' numbers. A
+  repository that sets
+  [`telemetry: false`](../reference/config/telemetry.md#telemetry) is still
+  named, with the ticket's number, when one of its tickets is built in another
+  repository that sends usage.
 - **Every session on a machine that is signed in,** from the moment it
   signed in, whether or not it works a ticket, in each repository that uses
   Lunamill.
@@ -160,7 +164,10 @@ These names are sent:
   `extraKnownMarketplaces` in `.claude/settings.json`, a private one included.
 
 To send none of them, set
-[`telemetry.detail: stages`](../reference/config/telemetry.md#telemetrydetail).
+[`telemetry.detail: stages`](../reference/config/telemetry.md#telemetry). Each
+request to a model is still sent, with its tokens and its cost, but not which
+skill or agent made it. The names from that time are never sent, also after you go
+back to the default, `skills`.
 
 Anything else is sent as `personal`, with no name, such as a skill in your
 home folder.
