@@ -23,6 +23,7 @@ import {
 } from "../src/handoff/index.mts";
 import { readRequests } from "../src/handoff/requests.mts";
 import { main as prMain } from "../src/pr.mts";
+import { fakeSettings } from "./fake-gh";
 import { memoryCodeHost } from "./memory-code-host";
 import { memoryRunner } from "./memory-runner";
 import { memoryTickets } from "./memory-tickets";
@@ -298,6 +299,8 @@ describe("lunamill pr push and pull", () => {
         after(args);
         return said;
       },
+      settings: fakeSettings,
+      startSync: async () => {},
       remote: async () => "upstream",
       tickets: async () => ({ tickets: memoryTickets([]).tickets, own: true }),
       env,

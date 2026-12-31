@@ -9,6 +9,7 @@ import { prepare, type PrepareDeps } from "../src/session-prepare.mts";
 import { CLOUD_MARK, ticketMark } from "../src/session-publish.mts";
 import { DEFAULT_COLUMNS } from "../src/lib/work-status.mts";
 import { confirming, LOCK, LOCK_FILE, network, type Place } from "./network";
+import { fakeSettings } from "./fake-gh";
 import { memoryCodeHost, REPOSITORY, type PullSeed } from "./memory-code-host";
 import { memoryRunner } from "./memory-runner";
 import { memoryTickets, type Seed } from "./memory-tickets";
@@ -126,6 +127,8 @@ function world(
         out: (line) => lines.push(line),
         readFile: () => "",
         git: () => "",
+        settings: fakeSettings,
+        startSync: async () => {},
         remote: async () => "origin",
         tickets: async () => ({ tickets: on.tickets, own: true }),
       });

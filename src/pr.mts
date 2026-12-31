@@ -94,8 +94,8 @@ export type Deps = {
   tickets?: () => Promise<{ tickets: Tickets; own: boolean }>;
   /** Lunamill's settings, and the start of a repository's board sync, for
    * `draft`. */
-  settings?: () => Promise<Settings>;
-  startSync?: TicketDeps["startSync"];
+  settings: () => Promise<Settings>;
+  startSync: TicketDeps["startSync"];
   /** The session's cost clock, for `cost`. */
   cost?: CostDeps;
   /** The name of each label lunamill puts on pull requests, for
@@ -566,10 +566,9 @@ async function leaveForOwner(p: CodeHost, pull: Pull): Promise<void> {
 /** Starts the board sync of each ticket a pull request's description
  * links, since a changed description starts none. */
 async function syncLinked(d: Deps, body: string): Promise<void> {
-  const { settings, startSync: start, tickets: open, out } = d;
-  if (!settings || !start || !open) return;
-  await syncBoards({ settings, startSync: start, out }, async () => {
-    const { tickets } = await open();
+  await syncBoards(d, async () => {
+    if (!d.tickets) throw new Error("No ticket system to read links with.");
+    const { tickets } = await d.tickets();
     const { closes, partOf } = tickets.linksIn(body);
     return [...closes, ...partOf].map((key) =>
       homeOf(tickets, key, d.repository),

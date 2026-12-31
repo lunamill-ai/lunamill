@@ -86,6 +86,8 @@ function pr(
       throw new Error(`git ${args.join(" ")} is not set`);
     },
     remote: async () => "origin",
+    settings: fakeSettings,
+    startSync: async () => {},
     tickets: async () => ({
       tickets: memoryTickets([], { strict: options.strict }).tickets,
       own: !options.strict,
@@ -131,8 +133,8 @@ describe("main", () => {
   });
 
   describe("ready checks signatures only when git is set to sign", () => {
-    const run = (config: string | Error, unverified: string[], body = "") => {
-      const made = pr([{ number: 9, isDraft: true, unverified, body }]);
+    const run = (config: string | Error, unverified: string[]) => {
+      const made = pr([{ number: 9, isDraft: true, unverified }]);
       const d = {
         ...made.d,
         git: (args: string[]) => {
@@ -161,14 +163,6 @@ describe("main", () => {
       expect(r.host.pull(9).isDraft).toBe(false);
     });
 
-    it("leaves the mark that left it to its owner in the description", async () => {
-      const body = `Closes #7\n\n${OWNER_MARK}\n`;
-      const r = run("false", [], body);
-
-      expect(await r.code).toBe(0);
-      expect(r.host.pull(9)).toMatchObject({ isDraft: false, body });
-    });
-
     it.each([["false"], [new Error("exit 1")]])(
       "asks about no commit when commit.gpgsign is %s",
       async (config) => {
@@ -179,6 +173,14 @@ describe("main", () => {
         expect(r.host.pull(9).isDraft).toBe(false);
       },
     );
+  });
+
+  it("ready leaves the mark that left it to its owner in the description", async () => {
+    const body = `Closes #7\n\n${OWNER_MARK}\n`;
+    const { d, host } = pr([{ number: 9, isDraft: true, body }]);
+
+    expect(await main(["ready", "9"], { ...d, git: () => "false\n" })).toBe(0);
+    expect(host.pull(9)).toMatchObject({ isDraft: false, body });
   });
 
   it("reply adds the agent mark to the file's text and prints the reply's ID", async () => {
@@ -1395,7 +1397,6 @@ describe("what the skills run in place of the code host's and the runner's own t
       const synced: string[] = [];
       const d: Deps = {
         ...made.d,
-        settings: fakeSettings,
         startSync: async (repository) => void synced.push(repository),
       };
       const writes = () => made.log.filter((l) => l.startsWith("setBody"));
