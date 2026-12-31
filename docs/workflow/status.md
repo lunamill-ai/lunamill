@@ -31,8 +31,8 @@ day. If it closed or crashed, start the command again in a new session
 
 **Waiting on you** in the Session column means nothing moves until you
 act: a refinement waits for your answers or your approval, a build
-stopped, or a build in the cloud left its pull request a draft for you to
-mark ready. For that draft, the line under the ticket says `draft`. For
+stopped, or a session left its pull request a draft for you to mark
+ready. For that draft, the line under the ticket says `draft`. For
 the others, the ticket's last comment says which.
 
 When a token stops working within 30 days, `status` says when, and

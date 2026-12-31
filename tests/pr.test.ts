@@ -32,6 +32,8 @@ import {
 } from "./memory-code-host";
 import { memoryRunner, type MemoryRunnerOptions } from "./memory-runner";
 import { memoryTickets } from "./memory-tickets";
+import { fakeSettings } from "./fake-gh";
+import { OWNER_MARK } from "../src/lib/work-status.mts";
 import { loseLock, repositoryAt } from "./telemetry-repository";
 import { record, recordingHere, recordPull } from "../src/telemetry/record.mts";
 import { readClock } from "../src/lib/clock.mts";
@@ -129,8 +131,8 @@ describe("main", () => {
   });
 
   describe("ready checks signatures only when git is set to sign", () => {
-    const run = (config: string | Error, unverified: string[]) => {
-      const made = pr([{ number: 9, isDraft: true, unverified }]);
+    const run = (config: string | Error, unverified: string[], body = "") => {
+      const made = pr([{ number: 9, isDraft: true, unverified, body }]);
       const d = {
         ...made.d,
         git: (args: string[]) => {
@@ -157,6 +159,14 @@ describe("main", () => {
       expect(await r.code).toBe(0);
       expect(r.out).toEqual(["ready"]);
       expect(r.host.pull(9).isDraft).toBe(false);
+    });
+
+    it("leaves the mark that left it to its owner in the description", async () => {
+      const body = `Closes #7\n\n${OWNER_MARK}\n`;
+      const r = run("false", [], body);
+
+      expect(await r.code).toBe(0);
+      expect(r.host.pull(9)).toMatchObject({ isDraft: false, body });
     });
 
     it.each([["false"], [new Error("exit 1")]])(
@@ -1306,6 +1316,39 @@ describe("what the skills run in place of the code host's and the runner's own t
       });
     });
 
+    it("ends the description with the mark that leaves it to its owner with --draft, and prints its number alone", async () => {
+      const { d, out, host } = onBranch("issue-9-fix", "Closes #9\n\nWhy.\n\n");
+
+      expect(
+        await main(
+          ["open", "--draft", "--title", "Fix it", "--body-file", "b.md"],
+          d,
+        ),
+      ).toBe(0);
+
+      expect(out).toEqual(["8"]);
+      expect(host.pull(8)).toMatchObject({
+        isDraft: true,
+        body: `Closes #9\n\nWhy.\n\n${OWNER_MARK}\n`,
+      });
+    });
+
+    it("refuses --ready with --draft, and opens nothing", async () => {
+      quiet();
+      const { d, out, log } = onBranch("issue-9-fix", "Body.");
+      const argv = ["open", "--ready", "--draft"];
+
+      expect(
+        await main([...argv, "--title", "Fix it", "--body-file", "b.md"], d),
+      ).toBe(1);
+
+      expect(errors).toEqual([
+        "lunamill pr open takes --ready or --draft, not both.",
+      ]);
+      expect(out).toEqual([]);
+      expect(log).toEqual([]);
+    });
+
     it("fails with the code host's own words, and prints no number", async () => {
       quiet();
       const { d, out } = onBranch("issue-9-fix", "Body.", {
@@ -1334,6 +1377,154 @@ describe("what the skills run in place of the code host's and the runner's own t
 
       expect(out).toEqual([]);
       expect(log).toEqual([]);
+    });
+  });
+
+  describe("draft", () => {
+    const LEFT = "#9 stays a draft for its owner to mark ready.";
+
+    /** Pull request #9, with the repositories whose board sync it started. */
+    function leaving(
+      seed: Partial<PullSeed> = {},
+      options: Parameters<typeof pr>[1] = {},
+    ) {
+      const made = pr(
+        [{ number: 9, isDraft: true, body: "Closes #7", ...seed }],
+        options,
+      );
+      const synced: string[] = [];
+      const d: Deps = {
+        ...made.d,
+        settings: fakeSettings,
+        startSync: async (repository) => void synced.push(repository),
+      };
+      const writes = () => made.log.filter((l) => l.startsWith("setBody"));
+      return { ...made, d, synced, writes };
+    }
+
+    it("adds the mark after everything the description holds", async () => {
+      const watched =
+        "Closes #7\n\nWhy.\n\n<!-- session-watching: 2026-11-09T12:00:00.000Z -->";
+      const { d, out, host, writes } = leaving({ body: watched });
+
+      expect(await main(["draft", "9"], d)).toBe(0);
+
+      expect(host.pull(9).body).toBe(`${watched}\n\n${OWNER_MARK}\n`);
+      expect(host.pull(9).isDraft).toBe(true);
+      expect(writes()).toHaveLength(1);
+      expect(out).toEqual([LEFT]);
+    });
+
+    it("writes nothing to one that has the mark, and says the same", async () => {
+      const { d, out, writes } = leaving({ body: `Closes #7\n${OWNER_MARK}` });
+
+      expect(await main(["draft", "9"], d)).toBe(0);
+
+      expect(writes()).toEqual([]);
+      expect(out).toEqual([LEFT]);
+    });
+
+    it("writes the mark once more, onto what it then reads, when another write took it out", async () => {
+      const { d, out, host, writes } = leaving();
+      const { setBody } = host.codeHost;
+      vi.spyOn(host.codeHost, "setBody").mockImplementationOnce(
+        async (n, body) => {
+          await setBody(n, body);
+          host.pull(n).body = "Closes #7\n\nWritten since.";
+        },
+      );
+
+      expect(await main(["draft", "9"], d)).toBe(0);
+
+      expect(host.pull(9).body).toBe(
+        `Closes #7\n\nWritten since.\n\n${OWNER_MARK}\n`,
+      );
+      expect(writes()).toHaveLength(2);
+      expect(out).toEqual([LEFT]);
+    });
+
+    it.each<[string, Partial<PullSeed>]>([
+      [
+        "#9 is ready for review already, so it is not left for its owner.",
+        { isDraft: false },
+      ],
+      ["#9 is merged.", { state: "closed", merged: true }],
+      ["#9 is closed.", { state: "closed" }],
+    ])("changes nothing and starts no sync when %s", async (line, seed) => {
+      const { d, out, writes, synced } = leaving(seed);
+
+      expect(await main(["draft", "9"], d)).toBe(1);
+
+      expect(out).toEqual([line]);
+      expect(writes()).toEqual([]);
+      expect(synced).toEqual([]);
+    });
+
+    it.each([
+      ["the usage, given no number", ["draft"], /^Usage: .*\| draft N \|/],
+      ["the code host's error, for no pull request", ["draft", "99"], /#99/],
+    ])("prints %s", async (_, argv, said) => {
+      quiet();
+      const { d, out, synced } = leaving();
+
+      expect(await main(argv, d)).toBe(1);
+
+      expect(errors).toEqual([expect.stringMatching(said)]);
+      expect(out).toEqual([]);
+      expect(synced).toEqual([]);
+    });
+
+    it.each([
+      ["Closes #7", ["acme/widgets"]],
+      ["Part of acme/shop#12", ["acme/shop"]],
+      [
+        "Closes #7\nCloses #8\nPart of acme/shop#12",
+        ["acme/widgets", "acme/shop"],
+      ],
+      ["Why.", []],
+    ])("starts the board sync for %j in %j", async (body, repositories) => {
+      const { d, out, synced } = leaving({ body });
+
+      expect(await main(["draft", "9"], d)).toBe(0);
+
+      expect(synced).toEqual(repositories);
+      expect(out).toEqual([LEFT]);
+    });
+
+    it("starts the board sync again for one that has the mark", async () => {
+      const { d, synced } = leaving({ body: `Closes #7\n${OWNER_MARK}` });
+
+      expect(await main(["draft", "9"], d)).toBe(0);
+
+      expect(synced).toEqual(["acme/widgets"]);
+    });
+
+    it("starts no sync without a board, where none is written", async () => {
+      const { d, out, synced } = leaving();
+      const s = await fakeSettings();
+      d.settings = async () => ({
+        ...s,
+        tickets: { ...s.tickets, board: null },
+      });
+
+      expect(await main(["draft", "9"], d)).toBe(0);
+
+      expect(synced).toEqual([]);
+      expect(out).toEqual([LEFT]);
+    });
+
+    it("says when the sync cannot start, after its own line, and exits 0", async () => {
+      const { d, out } = leaving();
+      d.startSync = async () => {
+        throw new Error("HTTP 403");
+      };
+
+      expect(await main(["draft", "9"], d)).toBe(0);
+
+      expect(out).toEqual([
+        LEFT,
+        "? the board updates at the nightly sync: couldn't start the board sync (HTTP 403)",
+      ]);
     });
   });
 

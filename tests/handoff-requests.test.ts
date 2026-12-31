@@ -46,6 +46,7 @@ describe("what a session's command is", () => {
     ["follow-up", "A title.", "What is wrong."],
     ["pr", "follow-ups", "--event", "e.json"],
     ["pr", "ticket", "31", "12"],
+    ["pr", "draft", "31"],
     ["corrections", "add", "12", "I left out the empty state."],
   ])("a write, when it is factory %s %s", (...argv) => {
     expect(isWrite(argv)).toBe(true);
@@ -256,6 +257,12 @@ describe("what Publish runs of it", () => {
       "which ticket its pull request builds",
       "a session can't ask for this",
       asked("pr", "ticket", "31", "13"),
+      answer,
+    ],
+    [
+      "its pull request left a draft for its owner",
+      "a session can't ask for this",
+      asked("pr", "draft", "31"),
       answer,
     ],
     [

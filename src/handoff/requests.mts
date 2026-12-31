@@ -75,6 +75,7 @@ for (const c of [
   "pr reply",
   "pr resolve",
   "pr ready",
+  "pr draft",
   "pr cost",
   "pr adopt",
   "pr comment",

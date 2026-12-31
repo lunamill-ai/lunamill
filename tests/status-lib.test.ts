@@ -19,6 +19,7 @@ import {
   toSnapshot,
   doneAt,
   OWNER_MARK,
+  withOwnerMark,
   workState,
   type CommentKind,
   type Issue,
@@ -278,7 +279,7 @@ describe("derive", () => {
 
   describe("with a draft left for its owner to mark ready", () => {
     const left = (over: Partial<PullRequest> = {}) =>
-      pull({ body: `Closes #7\n\n${OWNER_MARK}\n`, ...over });
+      pull({ body: withOwnerMark("Closes #7"), ...over });
     const inReview = (pulls: PullRequest[]) =>
       derive(
         issue({ comments: [said(1, "claim actions 123456789")] }),
@@ -1495,5 +1496,21 @@ describe("when a ticket became done", () => {
   it("takes a merge Lunamill recorded over the card's time", () => {
     const merged = issue({ comments: [said(50, "merged")] });
     expect(doneAt(merged, { status: "Done", updatedAt: at(1) })).toBe(at(50));
+  });
+});
+
+describe("withOwnerMark", () => {
+  const WATCHED = "Why.\n\n<!-- session-watching: 2026-11-09T12:00:00.000Z -->";
+
+  it.each([
+    ["Why.\n\n\n", `Why.\n\n${OWNER_MARK}\n`],
+    [WATCHED, `${WATCHED}\n\n${OWNER_MARK}\n`],
+  ])("adds the mark after an empty line to %j", (body, marked) => {
+    expect(withOwnerMark(body)).toBe(marked);
+  });
+
+  it("returns a body that has the mark as it is", () => {
+    const body = `Why.\n${OWNER_MARK}\n\nMore.\n`;
+    expect(withOwnerMark(body)).toBe(body);
   });
 });

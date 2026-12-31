@@ -49,6 +49,7 @@ const PR_STEPS = [
   "reply",
   "resolve",
   "ready",
+  "draft",
   "closes",
   "cost",
   "adopt",

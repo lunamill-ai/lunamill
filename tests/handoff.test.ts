@@ -111,6 +111,15 @@ describe("a Lunamill command in a session in the cloud", () => {
     expect(() => asked()).toThrow();
   });
 
+  it("can't leave its open pull request a draft for its owner", async () => {
+    const wrong = await factory("pr", "draft", "31");
+    expect(wrong.status).toBe(1);
+    expect(wrong.stdout).toBe(
+      "✗ Can't ask for this. lunamill pr draft 31: a session can't ask for this\n",
+    );
+    expect(() => asked()).toThrow();
+  });
+
   it("is told at once when a comment's text would be refused", async () => {
     writeFileSync(join(dir, "r.md"), "It needs a <slug> here.");
     const wrong = await factory("pr", "comment", "31", "--body-file", "r.md");

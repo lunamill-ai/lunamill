@@ -29,7 +29,7 @@ import {
   parseSettings,
   type Settings,
 } from "../src/config.mts";
-import { OWNER_MARK, watchOf } from "../src/lib/work-status.mts";
+import { OWNER_MARK, watchOf, withOwnerMark } from "../src/lib/work-status.mts";
 import { fakeSettings } from "./fake-gh";
 import { memoryTickets } from "./memory-tickets";
 import { memoryCodeHost } from "./memory-code-host";
@@ -768,6 +768,31 @@ describe("formatRows in a terminal", () => {
         new RegExp(` {2}${re(p("yellow", "Waiting on you"))}$`),
       ),
       expect.stringContaining("draft · checks passing · no open threads"),
+    ]);
+  });
+
+  it("prints it for such a draft while a session watches it, and says so on the draft's line", () => {
+    const watched = `<!-- session-watching: ${new Date(NOW.getTime() - 60_000).toISOString()} -->`;
+    const lines = styled(
+      [issue(1, { comments: [claimed("local", "3a5d42f4")] })],
+      [
+        pull(9, {
+          closes: ["1"],
+          body: withOwnerMark(watched),
+          isDraft: true,
+          openThreads: 0,
+        }),
+      ],
+    );
+
+    const heading = lines.findIndex((l) => l.includes("In review"));
+    expect(lines.slice(heading + 1)).toEqual([
+      expect.stringMatching(
+        new RegExp(` {2}${re(p("yellow", "Waiting on you"))}$`),
+      ),
+      expect.stringContaining(
+        "draft · checks passing · no open threads · a session is watching it",
+      ),
     ]);
   });
 

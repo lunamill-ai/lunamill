@@ -16,8 +16,8 @@ import {
 } from "../src/board.mts";
 import {
   DEFAULT_COLUMNS,
-  OWNER_MARK,
   toSnapshot,
+  withOwnerMark,
   type BoardField,
   type PullRequest,
   type RepoSnapshot,
@@ -490,7 +490,7 @@ describe("apply", () => {
     const sync = async (isDraft: boolean) => {
       const saved: Saved = structuredClone(SAVED);
       const pull = saved.pulls.find((p) => p.number === 40)!;
-      Object.assign(pull, { isDraft, body: `Closes #16\n\n${OWNER_MARK}` });
+      Object.assign(pull, { isDraft, body: withOwnerMark("Closes #16") });
       files["in.json"] = JSON.stringify(saved);
       expect(await main(["apply", "--in", "in.json"], d)).toBe(0);
     };
