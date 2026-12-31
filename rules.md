@@ -103,8 +103,10 @@ discovering it at push time.
   and so does `lunamill-trace` where it has no kinds of change to read.
   Each of these is opened with `lunamill pr open --draft`, or, once it is
   open, left with `lunamill pr draft N` on a person's machine, so its
-  ticket shows "Waiting on you". One the session will mark ready itself
-  gets neither: without `--draft` it opens as a draft too.
+  ticket shows "Waiting on you" while every open pull request of it is
+  one. A trace it needs ("Changing the process" below) runs first, since
+  the owner can mark it ready from then on. One the session will mark ready
+  itself gets neither: without `--draft` it opens as a draft too.
   CI runs the full suite on a draft for free, so a session runs only the
   end-to-end specs it added or changed.
 - **The session that built a PR watches it until it merges or closes.** It

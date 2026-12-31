@@ -465,7 +465,8 @@ lunamill pr open --title "..." --body-file pr-N.md --ticket N
 It opens a draft from the current branch into the default branch and
 prints the pull request's number. `--ticket N` states the ticket it
 builds, for app.lunamill.ai. Add `--draft` only when the pull request is
-left for the owner to mark ready, as below.
+one that "Branching, pushing, and review" in `.lunamill/rules.md` leaves
+for the owner to mark ready.
 
 Start the body with the link text
 `lunamill ticket link N` prints, which closes the ticket
