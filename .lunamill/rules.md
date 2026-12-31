@@ -99,7 +99,12 @@ discovering it at push time.
   screenshots in the body ("Small changes" above), a pull request the
   owner has said they want to see first, and, in the cloud, one that needs
   an earlier repository's pull request of the same ticket changed. A skill that runs as parallel
-  slices, which cannot stay to work a review, leaves its own a draft too.
+  slices, which cannot stay to work a review, leaves its own a draft too,
+  and so does `lunamill-trace` where it has no kinds of change to read.
+  Each of these is opened with `lunamill pr open --draft`, or, once it is
+  open, left with `lunamill pr draft N` on a person's machine, so its
+  ticket shows "Waiting on you". One the session will mark ready itself
+  gets neither: without `--draft` it opens as a draft too.
   CI runs the full suite on a draft for free, so a session runs only the
   end-to-end specs it added or changed.
 - **The session that built a PR watches it until it merges or closes.** It
@@ -194,10 +199,9 @@ them.
   session ends, if it is one this run may make, so nothing waits for its
   result. A number that is not known yet, such as the pull request's after
   `lunamill pr open`, is left out. The pull request is marked ready once CI
-  has passed. One of the three that "Branching, pushing, and review" leaves
-  a draft for its owner, or one `lunamill-trace` leaves a draft untraced, is
-  opened with `lunamill pr open --draft` in place of skipping that step, and
-  no other is.
+  has passed, unless it was opened with `--draft`. A run can't ask for
+  `lunamill pr draft`, so whether it is left for its owner is settled
+  before it opens.
 - **Commits are handed over with `lunamill pr push`,** once, at the end.
   Nothing is pushed, fetched, or pulled with git, and nothing is signed. A
   commit that changes a file under `.github/workflows/`, other than a merge

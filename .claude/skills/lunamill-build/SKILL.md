@@ -464,7 +464,8 @@ lunamill pr open --title "..." --body-file pr-N.md --ticket N
 
 It opens a draft from the current branch into the default branch and
 prints the pull request's number. `--ticket N` states the ticket it
-builds, for app.lunamill.ai.
+builds, for app.lunamill.ai. Add `--draft` only when the pull request is
+left for the owner to mark ready, as below.
 
 Start the body with the link text
 `lunamill ticket link N` prints, which closes the ticket
@@ -501,7 +502,9 @@ Then list each follow-up ("Follow-ups").
 Two cases change the body. When the build made a layout or style choice
 in a small change, the UI reviewer's screenshots go in the body and the
 pull request stays a draft: the owner marks it ready once they have seen
-it ("Small changes" in `.lunamill/rules.md`), so skip the ready step
+it ("Small changes" in `.lunamill/rules.md`). Open it with
+`lunamill pr open --draft`, or run `lunamill pr draft PR` when it is open
+already, so its ticket shows "Waiting on you". Then skip the ready step
 below and run only its last line,
 `lunamill skill end lunamill-build && lunamill pr cost PR`. The
 same holds when the owner has said they want to see the pull request
