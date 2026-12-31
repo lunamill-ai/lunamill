@@ -545,3 +545,21 @@ Lunamill SHALL behave as the scenario below says, in the Spec line's own words.
 
 - **WHEN** the docs are read
 - **THEN** `docs/usage/README.md`, `docs/usage/commands.md`, `docs/usage/what-is-sent.md`, and "What is built" in `docs/developing.md` say what "The other docs pages that change" in ticket 153 gives them, `docs/usage/README.md` also says when the setting takes effect, `docs/usage/what-is-sent.md` also says what is still sent while it is `false` or `stages`, and no page marks the repository's setting _Planned_. `docs/reference/config/README.md` lists `telemetry` under "Every key", marked "Early access". The sentence of `docs/usage/README.md` that lists what Lunamill keeps about each session on a machine ends "when it started, and whether it ran paused, in a repository that turned usage reporting off, or in one that sends no skill or agent names."
+
+### Requirement: The status page on a draft left for you
+
+Lunamill SHALL behave as this line says: `docs/workflow/status.md`, under **Waiting on you**, says a session left its pull request a draft for you to mark ready, that the line under such a ticket says `draft`, and that for the others the ticket's last comment says which. It no longer says only a build in the cloud leaves one.
+
+#### Scenario: The status page on a draft left for you
+
+- **WHEN** a reader opens `docs/workflow/status.md`
+- **THEN** `docs/workflow/status.md`, under **Waiting on you**, says a session left its pull request a draft for you to mark ready, that the line under such a ticket says `draft`, and that for the others the ticket's last comment says which. It no longer says only a build in the cloud leaves one.
+
+### Requirement: The rows for pr draft and pr open
+
+Lunamill SHALL behave as this line says: `docs/reference/cli-internal.md`, under "Pull requests", has a row for `lunamill pr draft N` right after the row for `lunamill pr ready N`, which says it leaves a draft for its owner to mark ready, so its ticket shows "Waiting on you". Its row for `lunamill pr open` says `--draft` leaves the pull request for its owner to mark ready.
+
+#### Scenario: The rows for pr draft and pr open
+
+- **WHEN** a reader opens `docs/reference/cli-internal.md`
+- **THEN** `docs/reference/cli-internal.md`, under "Pull requests", has a row for `lunamill pr draft N` right after the row for `lunamill pr ready N`, which says it leaves a draft for its owner to mark ready, so its ticket shows "Waiting on you". Its row for `lunamill pr open` says `--draft` leaves the pull request for its owner to mark ready.

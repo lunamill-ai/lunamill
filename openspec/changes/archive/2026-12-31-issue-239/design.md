@@ -1,5 +1,11 @@
 # Design
 
+## As built
+
+- **`settings` and `startSync` are required in `Deps` of `src/pr.mts`,** so a caller that leaves either out fails the type check, in place of a sync that is skipped without a word.
+- **The function both commands call is `syncBoards` in `src/ticket.mts`.** It takes a function that names the repositories, called only once the settings call for a sync.
+- **The rules also say a trace that is due runs before the draft is left to its owner,** which the trace of this change found missing.
+
 ## Where it goes
 
 - `src/lib/work-status.mts`: `OWNER_MARK` is here since #233's build, with `reviewSession`, which reads it. Add a pure `withOwnerMark(body)` beside it: the body unchanged when it includes the mark, otherwise `body.trimEnd()`, an empty line, the mark, and a final newline. Publish's `open` in `src/session-publish.mts` builds its own list of marks and stays as it is.
