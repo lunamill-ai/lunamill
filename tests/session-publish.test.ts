@@ -26,6 +26,7 @@ import {
 } from "../src/session-publish.mts";
 import { recordRun } from "../src/telemetry/publish.mts";
 import { record } from "../src/session-jobs.mts";
+import { fakeSettings } from "./fake-gh";
 import { memoryCodeHost, REPOSITORY, type PullSeed } from "./memory-code-host";
 import { memoryRunner, type MemoryRunnerOptions } from "./memory-runner";
 import { memoryTickets } from "./memory-tickets";
@@ -218,6 +219,8 @@ function world(
       out: () => {},
       readFile: () => "",
       git: () => "",
+      settings: fakeSettings,
+      startSync: async () => {},
       remote: async () => "origin",
     },
     session: "success",

@@ -23,6 +23,7 @@ import {
 } from "../src/handoff/index.mts";
 import { readRequests } from "../src/handoff/requests.mts";
 import { main as prMain } from "../src/pr.mts";
+import { fakeSettings } from "./fake-gh";
 import { memoryCodeHost } from "./memory-code-host";
 import { memoryRunner } from "./memory-runner";
 import { memoryTickets } from "./memory-tickets";
@@ -108,6 +109,15 @@ describe("a Lunamill command in a session in the cloud", () => {
     expect(
       (await factory("ticket", "label", "12", "--add", "spec")).status,
     ).toBe(1);
+    expect(() => asked()).toThrow();
+  });
+
+  it("can't leave its open pull request a draft for its owner", async () => {
+    const wrong = await factory("pr", "draft", "31");
+    expect(wrong.status).toBe(1);
+    expect(wrong.stdout).toBe(
+      "✗ Can't ask for this. lunamill pr draft 31: a session can't ask for this\n",
+    );
     expect(() => asked()).toThrow();
   });
 
@@ -289,6 +299,8 @@ describe("lunamill pr push and pull", () => {
         after(args);
         return said;
       },
+      settings: fakeSettings,
+      startSync: async () => {},
       remote: async () => "upstream",
       tickets: async () => ({ tickets: memoryTickets([]).tickets, own: true }),
       env,

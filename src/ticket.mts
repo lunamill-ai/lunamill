@@ -1266,24 +1266,34 @@ export async function main(argv: string[], deps: Deps): Promise<number> {
     RECORDING.has(argv[0] ?? "") ||
     (argv[0] === "repositories" && argv.length > 2);
   if (code !== 0 || !recorded) return code;
-  try {
-    const settings = await deps.settings();
-    // The sync's workflow is written only where there is a board to sync.
-    if (settings.tickets.board === null && !settings.tickets.statuses)
-      return code;
+  await syncBoards(deps, async (settings) => {
     const { repository, board } = targetOf(settings, deps.env);
     const { tickets } = await deps.open(settings, { repository, board });
-    const synced = joined.length
+    return joined.length
       ? joined.map((key) => homeOf(tickets, key, repository))
       : [syncedIn(argv, tickets, repository)];
-    for (const where of new Set(synced)) await deps.startSync(where, settings);
+  });
+  return code;
+}
+
+/** Starts the board sync once in each repository `homes` names, or says why
+ * it can't. Never throws. */
+export async function syncBoards(
+  d: Pick<Deps, "settings" | "startSync" | "out">,
+  homes: (settings: Settings) => Promise<string[]>,
+): Promise<void> {
+  try {
+    const settings = await d.settings();
+    // The sync's workflow is written only where there is a board to sync.
+    if (settings.tickets.board === null && !settings.tickets.statuses) return;
+    for (const where of new Set(await homes(settings)))
+      await d.startSync(where, settings);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    deps.out(
+    d.out(
       `? the board updates at the nightly sync: couldn't start the board sync (${reason})`,
     );
   }
-  return code;
 }
 
 /** The repository whose sync keeps the ticket a command recorded on: the
@@ -1550,6 +1560,15 @@ export function hasNameIn(cwd: string): (name: string) => boolean {
   };
 }
 
+/** Starts the board sync of any repository this sign-in can reach. */
+export const startSync: Deps["startSync"] = async (repository, settings) => {
+  const branch = await openCodeHost(
+    repository,
+    settings.codeHost.type,
+  ).defaultBranch();
+  await openRunner(repository, settings.cloud.runner).startSync(branch);
+};
+
 /** What the commands run with, outside a test. */
 export function ticketDeps(): Deps {
   return {
@@ -1573,13 +1592,7 @@ export function ticketDeps(): Deps {
     },
     runner: (repository, name) => openRunner(repository, name),
     hasName: hasNameIn(process.cwd()),
-    startSync: async (repository, settings) => {
-      const branch = await openCodeHost(
-        repository,
-        settings.codeHost.type,
-      ).defaultBranch();
-      await openRunner(repository, settings.cloud.runner).startSync(branch);
-    },
+    startSync,
     settings: () => loadSettings(),
     env: process.env,
     sleep,

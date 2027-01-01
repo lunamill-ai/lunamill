@@ -1127,6 +1127,32 @@ describe("the docs", () => {
       expect(row).toContain(said);
   });
 
+  it("say a session left its draft for you to mark ready under Waiting on you, wherever it ran", () => {
+    const paragraph = read("docs/workflow/status.md")
+      .split("\n\n")
+      .find((p) => p.startsWith("**Waiting on you**"))
+      ?.replace(/\s+/g, " ");
+
+    expect(paragraph).toContain(
+      "or a session left its pull request a draft for you to mark ready. For that draft, the line under the ticket says `draft`. For the others, the ticket's last comment says which.",
+    );
+    expect(paragraph).not.toContain("a build in the cloud");
+  });
+
+  it("list pr draft right after pr ready, and say what --draft does on pr open", () => {
+    const rows = read(CLI_INTERNAL).split("\n");
+    const row = (command: string) =>
+      rows.findIndex((line) => line.startsWith(`| \`lunamill pr ${command}`));
+
+    expect(row("draft N`")).toBe(row("ready N`") + 1);
+    expect(rows[row("draft N`")]).toContain(
+      'Leaves a draft for its owner to mark ready, so its ticket shows "Waiting on you"',
+    );
+    expect(rows[row("open ")]).toContain(
+      "`--draft` leaves it for its owner to mark ready",
+    );
+  });
+
   it("give every table a header row with words in it", () => {
     const found = pages().flatMap((page) => {
       const lines = read(page).split("\n");

@@ -6,6 +6,7 @@
 //   lunamill pr reply N COMMENT_ID --body-file FILE
 //   lunamill pr resolve N COMMENT_ID
 //   lunamill pr ready N              # refuses an unverified commit when git signs
+//   lunamill pr draft N              # leaves a draft for its owner to mark ready
 //   lunamill pr closes N             # the tickets the pull request closes, by key
 //   lunamill pr cost N               # notes this session's cost on the pull request
 //   lunamill pr wait-checks N        # every check on HEAD
@@ -28,13 +29,19 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, rmSync, statSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { loadSettings, reachOf, repoRoot } from "./config.mts";
+import { homeOf } from "./across.mts";
+import { loadSettings, reachOf, repoRoot, type Settings } from "./config.mts";
 import { branchDeps, repositoryRemote } from "./lib/default-branch.mts";
 import { openTickets } from "./tickets/index.mts";
 import { ownLinks, ticketsOf } from "./lib/pull-tickets.mts";
 import { readClock, writeClock } from "./lib/clock.mts";
 import { measureSession, projectsDir } from "./lib/usage.mts";
-import { AGENT_MARK, commentBody } from "./lib/work-status.mts";
+import {
+  AGENT_MARK,
+  commentBody,
+  OWNER_MARK,
+  withOwnerMark,
+} from "./lib/work-status.mts";
 import { changedLines, parseLcov, uncovered } from "./patch-coverage.mts";
 import { unfinished, toChecks, type Check } from "./pr-watch.mts";
 import {
@@ -53,7 +60,13 @@ import { refuseBareTags, refuseOverride } from "./guard-ticket-text.mts";
 import { labelOf, PR_LABELS, type Labels } from "./labels.mts";
 
 import type { Tickets } from "./tickets/types.mts";
-import { takeCost, type CostDeps } from "./ticket.mts";
+import {
+  startSync,
+  syncBoards,
+  takeCost,
+  type CostDeps,
+  type Deps as TicketDeps,
+} from "./ticket.mts";
 import { machineSessions } from "./telemetry/session-send.mts";
 import { record, recordingHere, recordPull } from "./telemetry/record.mts";
 import type { Emitted } from "./telemetry/emit.mts";
@@ -79,6 +92,10 @@ export type Deps = {
   /** The settings' ticket system, and whether the code host's own links
    * count (`lib/pull-tickets.mts`), for `closes`. */
   tickets?: () => Promise<{ tickets: Tickets; own: boolean }>;
+  /** Lunamill's settings, and the start of a repository's board sync, for
+   * `draft`. */
+  settings: () => Promise<Settings>;
+  startSync: TicketDeps["startSync"];
   /** The session's cost clock, for `cost`. */
   cost?: CostDeps;
   /** The name of each label lunamill puts on pull requests, for
@@ -411,7 +428,7 @@ const FIELDS: Record<string, (pull: Pull) => string> = {
 /** How many lines of a failed job's log `failed` prints, from its end. */
 const LOG_TAIL = 200;
 
-const USAGE = `Usage: lunamill pr state [N] [--wait] | threads N [--all] | reply N COMMENT_ID --body-file FILE | resolve N COMMENT_ID | ready N | closes N | cost N [--stage build|answer] | for-branch BRANCH | wait-checks N | comments N [--author LOGIN] [--contains TEXT] [--from-approvers] [--json] | comment N --body-file FILE | comment-view ID | label N --add LABEL | --remove LABEL | review-pending N REVIEW | conflicts | open --title TITLE --body-file FILE [--base BRANCH] [--ready|--draft] [--ticket KEY] | ticket N KEY|--none | view N --field ${Object.keys(FIELDS).join("|")} | review N REVIEW | unverified N | uncovered [BASE] [LCOV] | failed N | review-again N`;
+const USAGE = `Usage: lunamill pr state [N] [--wait] | threads N [--all] | reply N COMMENT_ID --body-file FILE | resolve N COMMENT_ID | ready N | draft N | closes N | cost N [--stage build|answer] | for-branch BRANCH | wait-checks N | comments N [--author LOGIN] [--contains TEXT] [--from-approvers] [--json] | comment N --body-file FILE | comment-view ID | label N --add LABEL | --remove LABEL | review-pending N REVIEW | conflicts | open --title TITLE --body-file FILE [--base BRANCH] [--ready|--draft] [--ticket KEY] | ticket N KEY|--none | view N --field ${Object.keys(FIELDS).join("|")} | review N REVIEW | unverified N | uncovered [BASE] [LCOV] | failed N | review-again N`;
 
 function option(args: string[], name: string): string | undefined {
   const at = args.indexOf(name);
@@ -535,6 +552,30 @@ export async function stoppedOn(p: CodeHost, pull: Pull): Promise<boolean> {
   return (await p.comments(pull.number)).some((c) => c.body.includes(stop));
 }
 
+/** Marks a draft as left for its owner. `lunamill pr watch` writes the
+ * description from a copy it read a moment before, which can take the mark
+ * out again, so it is read once more after. */
+async function leaveForOwner(p: CodeHost, pull: Pull): Promise<void> {
+  if (pull.body.includes(OWNER_MARK)) return;
+  await p.setBody(pull.number, withOwnerMark(pull.body));
+  const { body } = await p.get(pull.number);
+  if (!body.includes(OWNER_MARK))
+    await p.setBody(pull.number, withOwnerMark(body));
+}
+
+/** Starts the board sync of each ticket a pull request's description
+ * links, since a changed description starts none. */
+async function syncLinked(d: Deps, body: string): Promise<void> {
+  await syncBoards(d, async () => {
+    if (!d.tickets) throw new Error("No ticket system to read links with.");
+    const { tickets } = await d.tickets();
+    const { closes, partOf } = tickets.linksIn(body);
+    return [...closes, ...partOf].map((key) =>
+      homeOf(tickets, key, d.repository),
+    );
+  });
+}
+
 export async function main(argv: string[], d: Deps): Promise<number> {
   const [command, ...rest] = argv;
   const numbers = rest.filter((a) => /^\d+$/.test(a)).map(Number);
@@ -603,6 +644,25 @@ export async function main(argv: string[], d: Deps): Promise<number> {
         await p.ready(pr);
         d.out("ready");
         await readForTelemetry(d, pr);
+        return 0;
+      }
+      case "draft": {
+        const [pr] = numbers;
+        if (!pr) throw new Error(USAGE);
+        const pull = await p.get(pr);
+        if (pull.state !== "open") {
+          d.out(`#${pr} is ${pull.merged ? "merged" : "closed"}.`);
+          return 1;
+        }
+        if (!pull.isDraft) {
+          d.out(
+            `#${pr} is ready for review already, so it is not left for its owner.`,
+          );
+          return 1;
+        }
+        await leaveForOwner(p, pull);
+        d.out(`#${pr} stays a draft for its owner to mark ready.`);
+        await syncLinked(d, pull.body);
         return 0;
       }
       case "for-branch": {
@@ -728,6 +788,11 @@ export async function main(argv: string[], d: Deps): Promise<number> {
         const title = option(rest, "--title");
         const file = option(rest, "--body-file");
         if (!title || !file) throw new Error(USAGE);
+        const left = rest.includes("--draft");
+        if (left && rest.includes("--ready"))
+          throw new Error(
+            "lunamill pr open takes --ready or --draft, not both.",
+          );
         const body = d.readFile(file);
         refuseBareTags(body);
         const typed = option(rest, "--ticket");
@@ -735,7 +800,7 @@ export async function main(argv: string[], d: Deps): Promise<number> {
           typed === undefined ? null : (await readTicket(d, typed)).key;
         const number = await p.create({
           title,
-          body,
+          body: left ? withOwnerMark(body) : body,
           head: d.git(["branch", "--show-current"]).trim(),
           base: option(rest, "--base") ?? (await p.defaultBranch()),
           draft: !rest.includes("--ready"),
@@ -976,6 +1041,8 @@ export function prDeps(
       });
       return { tickets, own: ownLinks(settings) };
     },
+    settings: () => loadSettings(),
+    startSync,
     labels: async () => (await loadSettings()).codeHost.labels,
     reviewOn: async () => (await loadSettings()).prReview.enabled,
     cost: {

@@ -379,6 +379,13 @@ export type Derived = {
 /** Marks a pull request the session left for its owner to mark ready. */
 export const OWNER_MARK = "<!-- factory: owner-marks-ready -->";
 
+/** A pull request's description with that mark, added once at its end. */
+export function withOwnerMark(body: string): string {
+  return body.includes(OWNER_MARK)
+    ? body
+    : `${body.trimEnd()}\n\n${OWNER_MARK}\n`;
+}
+
 /** The pull requests that put this issue In review: those that close it. */
 export function reviewingPulls(issue: Issue, pulls: PullRequest[]) {
   return pulls.filter((pull) => pull.closes.includes(issue.key));

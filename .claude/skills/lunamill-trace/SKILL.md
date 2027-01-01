@@ -18,8 +18,10 @@ The kinds are in `.lunamill/change-types.md`, one row each with a real
 example.
 
 **When the file is missing,** start no agent. The pull request is not
-marked ready untraced: leave it a draft, say on it that the trace needs
-the file, and show its shape there, for the owner to write:
+marked ready untraced: leave it a draft for the owner, opened with
+`lunamill pr open --draft`, or with `lunamill pr draft N` when it is open
+already. Say on it that the trace needs the file, and show its shape
+there, for the owner to write:
 
 ```markdown
 # Change types
